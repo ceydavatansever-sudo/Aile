@@ -1,0 +1,223 @@
+<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ailem 5.6</title><style>
+*{box-sizing:border-box}body{margin:0;background:#edf3ef;font:16px system-ui;color:#20332c}main{max-width:850px;margin:24px auto;background:white;border-radius:18px;overflow:hidden;box-shadow:0 8px 35px #183b2020}header{background:#176b53;color:white;padding:20px;display:flex;justify-content:space-between;align-items:center}h1,h2,p{margin:0 0 12px}header h1{margin:0}button,input,select{font:inherit;border-radius:9px;padding:12px;border:1px solid #cbd9d0}button{background:#176b53;color:white;border:0;cursor:pointer}button.secondary{background:#e7efea;color:#176b53}input,select{min-width:0;width:100%}.login{max-width:400px;margin:auto;padding:28px;display:grid;gap:12px}.line{display:flex;gap:8px;align-items:center}.line input{flex:1}.layout{display:grid;grid-template-columns:220px 1fr;min-height:520px}nav{padding:12px;background:#f1f6f3}nav button{display:block;width:100%;text-align:left;margin:6px 0;background:transparent;color:#20332c}nav button.active{background:#d5e9dd}section{min-width:0;display:flex;flex-direction:column}.heading{padding:16px;border-bottom:1px solid #ddd}.messages{height:400px;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:12px;background:#f7faf8}.bubble{align-self:flex-start;background:white;border:1px solid #dce5df;border-radius:12px;padding:12px;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere}.mine{align-self:flex-end;background:#d9efdf}.meta{font-size:12px;color:#557365;margin-top:8px}.meta button{background:#e7efea;color:#174d39;padding:8px;margin:3px;text-decoration:underline;font-size:13px;cursor:pointer}form.compose{display:flex;padding:12px;gap:8px}small{color:#557365}.error{color:#a22}footer{padding:12px;font-size:12px;color:#557365;text-align:center}@media(max-width:600px){main{margin:0;border-radius:0}.layout{grid-template-columns:1fr}nav{display:flex;overflow:auto;gap:4px}nav button{white-space:nowrap;width:auto}.messages{height:45vh}}
+.avatar{width:36px;height:36px;border-radius:50%;object-fit:cover;background:#d5e9dd;color:#176b53;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;font-weight:bold}.profile{padding:20px;display:grid;gap:14px}.profile .avatar{width:80px;height:80px;font-size:28px}nav button{display:flex;align-items:center;gap:8px}.sender{display:flex;align-items:center;gap:8px}.profile label{font-weight:600} .voice-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:0 12px 12px}.emoji-panel{padding:8px 12px;display:flex;flex-wrap:wrap;gap:5px}.emoji-panel button{font-size:22px;padding:7px}.bubble audio{display:block;width:240px;margin-top:8px}button:disabled{opacity:.5;cursor:default}[hidden]{display:none!important}
+footer{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}footer button{font-size:13px;padding:9px 12px}
+.compat-overlay{position:fixed;inset:0;z-index:1000;background:#152d25b0;display:grid;place-items:center;padding:16px;overscroll-behavior:contain}
+.compat-box{background:white;border-radius:18px;width:min(100%,560px);max-height:90vh;max-height:90dvh;overflow:auto;overscroll-behavior:contain;padding:20px;box-shadow:0 18px 60px #103b2040;color:#20332c}
+.compat-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.compat-heading h2{font-size:20px;margin:0;line-height:1.35}
+.compat-device{margin:10px 0;font-weight:600}.compat-note{color:#557365;font-size:13px;line-height:1.5;margin:8px 0}
+.compat-list{display:grid;gap:1px;border:1px solid #dce5df;border-radius:12px;overflow:hidden;background:#dce5df;margin:10px 0}
+.compat-row{background:#fff;padding:10px 12px;display:grid;gap:5px}.compat-row-top{display:flex;gap:8px;align-items:center;justify-content:space-between;background:#fff}.compat-list>.compat-row-top{padding:10px 12px}.compat-row strong,.compat-row-top strong{font-size:14px}.compat-row small{line-height:1.4;overflow-wrap:anywhere}
+.compat-badge{flex-shrink:0;font-size:12px;padding:5px 8px;border-radius:20px;font-weight:600;white-space:nowrap}
+.compat-ok{color:#155c3c;background:#dff2e6}.compat-bad{color:#a12828;background:#fde6e6}.compat-warn{color:#77510b;background:#fff0cd}.compat-pending,.compat-info{color:#385d5a;background:#edf3f2}
+.compat-box h3{font-size:16px;margin:20px 0 8px}.compat-box h3+p{font-size:13px;margin:0;overflow-wrap:anywhere}.compat-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}.compat-actions button{flex:1}.compat-box button:focus-visible{outline:3px solid #99ccaf;outline-offset:2px}
+@media(max-width:440px){.compat-overlay{padding:8px}.compat-box{padding:16px;max-height:94vh;max-height:94dvh}.compat-heading h2{font-size:18px}.compat-row{padding:9px}.compat-badge{white-space:normal;text-align:right;font-size:11px}header{flex-wrap:wrap;gap:10px;padding:14px}header .line{flex-wrap:wrap}}
+</style><script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script><main id="app"><p style="padding:24px">Uygulama yükleniyor. Bu yazı kalırsa dosyayı indirip Chrome veya Edge ile açın.</p></main><script>
+const accounts={'Alican':'Alican','Ceyda':'Ceyda','Yusuf Alp':'Yusuf Alp','Ömer':'Ömer','Aslıhan':'Aslıhan'}, names=Object.keys(accounts), app=document.querySelector('#app');let user='',room='group',data;let storageOK=true;try{data=JSON.parse(localStorage.getItem('ailem-v1')||'null')}catch(e){storageOK=false}if(!data||!Array.isArray(data.messages))data={messages:[{id:'initial',from:'Alican',room:'group',body:'nabersiniz',time:'13:20'}],seen:{}};data.seen=data.seen||{};data.photos=data.photos||{};data.nicknames=data.nicknames||{};function save(){try{localStorage.setItem('ailem-v1',JSON.stringify(data))}catch(e){storageOK=false}}function el(t,s,c){let x=document.createElement(t);if(s!==undefined)x.textContent=s;if(c)x.className=c;return x}function key(n){return n==='group'?'group':[user,n].sort().join('|')}function display(n){return (data.nicknames[user]||{})[n]||n}function avatar(n){if(data.photos[n]){let a=el('img',undefined,'avatar');a.src=data.photos[n];a.alt=n;return a}return el('span',n==='group'?'👥':n[0],'avatar')}function profile(){header();let panel=el('div',undefined,'profile');panel.append(el('h2','Profil ve takma adlar'),avatar(user));let file=el('input');file.type='file';file.accept='image/*';let status=el('small','');file.onchange=()=>{let f=file.files[0];if(!f)return;let owner=user,r=new FileReader();r.onerror=()=>status.textContent='Fotoğraf okunamadı.';r.onload=()=>{let im=new Image();im.onerror=()=>status.textContent='Geçerli bir fotoğraf seç.';im.onload=()=>{if(user!==owner)return;let box=el('div',undefined,'profile');let c=el('canvas');c.width=c.height=256;c.style.cssText='width:100%;max-width:320px;touch-action:none;border-radius:50%;align-self:center';let z=el('input');z.type='range';z.min=1;z.max=5;z.step=.01;z.value=1;let x=0.5,y=0.5;function draw(){let side=Math.min(im.width,im.height)/Number(z.value);c.getContext('2d').drawImage(im,(im.width-side)*x,(im.height-side)*y,side,side,0,0,256,256)}z.oninput=draw;let drag=null;c.onpointerdown=e=>{drag=[e.clientX,e.clientY,x,y];c.setPointerCapture(e.pointerId)};c.onpointermove=e=>{if(!drag)return;let side=Math.min(im.width,im.height)/Number(z.value),scale=side/c.getBoundingClientRect().width;let clamp=v=>Math.max(0,Math.min(1,v));x=clamp(drag[2]-(e.clientX-drag[0])*scale/Math.max(1,im.width-side));y=clamp(drag[3]-(e.clientY-drag[1])*scale/Math.max(1,im.height-side));draw()};c.onpointerup=c.onpointercancel=()=>drag=null;let ok=el('button','Kırp ve kaydet'),cancel=el('button','Vazgeç','secondary');ok.onclick=()=>{if(user!==owner)return;data.photos[owner]=c.toDataURL('image/jpeg',0.82);save();syncAll();profile()};cancel.onclick=()=>{box.remove();file.value=''};panel.querySelector('.crop-editor')?.remove();box.classList.add('crop-editor');box.append(el('h2','Fotoğrafı kırp'),el('small','Fotoğrafı sürükleyerek konumlandır, kaydırıcıyla yakınlaştır.'),c,el('label','Yakınlaştır'),z,ok,cancel);file.after(box);draw()};im.src=r.result};r.readAsDataURL(f)};let remove=el('button','Profil fotoğrafını kaldır','secondary');remove.onclick=()=>{delete data.photos[user];save();syncAll();profile()};panel.append(el('label','Profil fotoğrafını değiştir'),file,remove,status,el('h2','Kişilere takma ad ver'),el('small','Bu adları yalnızca sen görürsün. Boş bırakırsan gerçek adı kullanılır.'));let fields=[];for(let n of names.filter(n=>n!==user)){let label=el('label',n),inp=el('input');inp.maxLength=40;inp.placeholder=n;inp.value=(data.nicknames[user]||{})[n]||'';panel.append(label,inp);fields.push([n,inp])}let done=el('button','Takma adları kaydet ve dön');done.onclick=()=>{data.nicknames[user]={};for(let [n,i] of fields)if(i.value.trim())data.nicknames[user][n]=i.value.trim();save();chat()};let back=el('button','Sohbete dön','secondary');back.onclick=chat;panel.append(done,back);app.append(panel);footer()}function header(){cancelRecording();app.replaceChildren();let h=el('header'),d=el('div');d.append(el('h1','🏡 Ailem 5.6'),el('div',user?'Merhaba, '+user:'Sadece ailemize özel'));h.append(d);if(user){let b=el('button','Çıkış','secondary');b.onclick=()=>{closePeers();user='';login()};let controls=el("div",undefined,"line"),settings=el("button","Profil","secondary");settings.onclick=profile;let link=el('button','P2P','secondary');link.onclick=pairPanel;controls.append(avatar(user),link,settings,b);h.append(controls)}app.append(h)}function footer(){let f=el('footer'),status=el('span',storageOK?'P2P • Mesajlar cihazda saklanır • Bağlı: '+Object.values(peers).filter(p=>p.dc?.open&&(!familyKey||p.auth)).length:'Depolama kullanılamıyor; mesajlar geçici.');status.id='footerstatus';const diagnostics=el('button','Tarayıcı uyumluluk testi','secondary');diagnostics.id='compat-open';diagnostics.type='button';diagnostics.onclick=openCompatibilityTest;f.append(status,diagnostics);app.append(f)}function login(){header();let f=el('form',undefined,'login');f.innerHTML='<h2>Giriş yap</h2><label for="who">Aile üyesi</label><select id="who"></select><label for="pw">Şifre</label><div class="line"><input id="pw" type="password" placeholder="Şifreni yaz"><button type="button" id="eye" class="secondary">Göster</button></div><div class="error" id="err"></div><button type="button" id="enter">Giriş yap</button>';app.append(f);for(let n of names)f.querySelector('select').append(el('option',n));let p=f.querySelector('#pw'),eye=f.querySelector('#eye');eye.onclick=()=>{p.type=p.type==='password'?'text':'password';eye.textContent=p.type==='password'?'Göster':'Gizle'};const enter=()=>{let n=f.querySelector('select').value;if(accounts[n].toLocaleLowerCase('tr-TR')===p.value.trim().toLocaleLowerCase('tr-TR')){user=n;room='group';chat();startPeer()}else {f.querySelector('#err').textContent='Şifre yanlış. Lütfen tekrar deneyin.';p.value='';p.type='password';eye.textContent='Göster';p.focus()}};f.querySelector('#enter').addEventListener('click',enter);f.addEventListener('submit',e=>{e.preventDefault();enter()});p.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();enter()}});footer()}function unseen(n){let k=key(n),seen=data.seen[user+'@'+k]||[];return data.messages.filter(m=>m.room===k&&m.from!==user&&!seen.includes(m.id)).length}function chat(){let k=key(room);data.seen[user+'@'+k]=data.messages.filter(m=>m.room===k).map(m=>m.id);save();header();let layout=el('div',undefined,'layout'),nav=el('nav'),sec=el('section');for(let n of ['group',...names.filter(n=>n!==user)]){let count=unseen(n),b=el('button',undefined,n===room?'active':'');b.append(avatar(n),el('span',(n==='group'?'Aile grubu':display(n))+(count?' ('+count+')':'')));b.onclick=()=>{room=n;chat()};nav.append(b)}let h=el('div',undefined,'heading');h.append(el('strong',room==='group'?'Aile grubu':display(room)),el('div',room==='group'?names.length+' aile üyesi':'Kişisel sohbet','meta'));let area=el('div',undefined,'messages');let msgs=data.messages.filter(m=>m.room===k);if(!msgs.length)area.append(el('small','Henüz mesaj yok. İlk mesajı gönder!'));for(let m of msgs){let b=el('div',undefined,'bubble'+(m.from===user?' mine':''));let sender=el('div',undefined,'sender');sender.append(avatar(m.from),el('strong',m.from===user?'Sen':display(m.from)));b.append(sender);if(m.audio){let a=el('audio');a.controls=true;a.preload='none';a.src=m.audio;a.style.maxWidth='100%';b.append(el('small','🎙️ Sesli mesaj'),a)}else b.append(el('div',m.body));let meta=el('div',m.time,'meta');if(m.from===user){let del=el('button','Sil');del.type='button';del.onclick=()=>{del.hidden=true;let prompt=el('span',' Mesaj silinsin mi? '),yes=el('button','Evet, sil'),no=el('button','Vazgeç');yes.type=no.type='button';yes.onclick=()=>{data.messages=data.messages.filter(x=>x.id!==m.id);data.deleted[m.id]={from:user,room:m.room};save();syncAll();chat()};no.onclick=()=>{prompt.remove();yes.remove();no.remove();del.hidden=false};meta.append(prompt,yes,no)};meta.append(' · ',del)}b.append(meta);area.append(b)}let f=el('form',undefined,'compose'),inp=el('input');inp.placeholder='Mesaj yaz…';inp.required=true;const send=el('button','Gönder');send.type='button';const sendStatus=el('small','');sendStatus.setAttribute('role','status');const submitMessage=()=>{const body=inp.value.trim();if(!body)return;try{data.messages.push({id:Date.now()+'-'+Math.random(),from:user,room:k,body,time:new Date().toLocaleString('tr-TR')});save();inp.value='';chat();syncAll();document.querySelector('.compose input')?.focus()}catch(err){sendStatus.textContent='Mesaj işlenemedi: '+err.message;console.error(err)}};send.onclick=submitMessage;f.addEventListener('submit',e=>{e.preventDefault();submitMessage()});inp.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();submitMessage()}});f.append(inp,send);let tools=el('div',undefined,'voice-tools'),emoji=el('button','😀 Emoji','secondary'),mic=el('button','🎙️ Ses kaydet','secondary'),stop=el('button','Kaydı gönder'),cancel=el('button','İptal','secondary'),status=el('small',''),palette=el('div',undefined,'emoji-panel');palette.hidden=true;stop.hidden=cancel.hidden=true;for(let symbol of ['😀','😂','🥰','😍','😊','😎','😭','😡','😱','🤔','👍','👎','❤️','💚','🎉','🔥','🙏','👋','🤩','😴','🤣','😇','💯','⚽','🍅','🤗','😜','💩']){let b=el('button',symbol,'secondary');b.onclick=()=>{let start=inp.selectionStart??inp.value.length,end=inp.selectionEnd??start;inp.setRangeText(symbol,start,end,'end');inp.focus()};palette.append(b)}emoji.onclick=()=>palette.hidden=!palette.hidden;mic.onclick=()=>startRecording(k, {mic,stop,cancel,status});stop.onclick=()=>finishRecording();cancel.onclick=()=>{cancelRecording();mic.disabled=false;stop.hidden=cancel.hidden=true;status.textContent='Kayıt iptal edildi.'};tools.append(emoji,mic,stop,cancel,status);sec.append(h,area,f,sendStatus,tools,palette);layout.append(nav,sec);app.append(layout);footer();area.scrollTop=area.scrollHeight}let recording=null;
+function cancelRecording(){let r=recording;recording=null;if(!r)return;r.cancelled=true;clearTimeout(r.timer);if(r.rec&&r.rec.state!=='inactive')r.rec.stop();if(r.stream)r.stream.getTracks().forEach(t=>t.stop())}
+function finishRecording(){let r=recording;if(r&&r.rec&&r.rec.state==='recording'){clearTimeout(r.timer);r.rec.stop();r.ui.status.textContent='Ses kaydı hazırlanıyor…';r.ui.stop.disabled=true}}
+async function startRecording(k,ui){if(recording)return;if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){ui.status.textContent='Bu tarayıcıda mikrofon kaydı desteklenmiyor. Chrome veya Edge ile aç.';return}let r={owner:user,k,ui,chunks:[]};recording=r;ui.mic.disabled=true;ui.cancel.hidden=false;ui.status.textContent='Mikrofon izni bekleniyor…';try{let stream=await navigator.mediaDevices.getUserMedia({audio:true});if(recording!==r){stream.getTracks().forEach(t=>t.stop());return}r.stream=stream;r.rec=new MediaRecorder(stream);r.rec.ondataavailable=e=>{if(e.data.size)r.chunks.push(e.data)};r.rec.onstop=()=>{stream.getTracks().forEach(t=>t.stop());if(recording!==r||r.cancelled)return;let blob=new Blob(r.chunks,{type:r.rec.mimeType||r.chunks[0]?.type||'audio/webm'});let reader=new FileReader();reader.onload=()=>{if(recording!==r)return;let m={id:Date.now()+'-'+Math.random(),from:r.owner,room:r.k,body:'Sesli mesaj',audio:reader.result,time:new Date().toLocaleString('tr-TR')};data.messages.push(m);try{localStorage.setItem('ailem-v1',JSON.stringify(data))}catch(e){data.messages.pop();recording=null;ui.mic.disabled=false;ui.stop.hidden=ui.cancel.hidden=true;ui.stop.disabled=false;ui.status.textContent='Depolama dolu veya kapalı. Ses kaydı gönderilemedi.';return}recording=null;syncAll();chat()};reader.onerror=()=>{cancelRecording();ui.mic.disabled=false;ui.stop.hidden=ui.cancel.hidden=true;ui.status.textContent='Ses kaydı okunamadı.'};reader.readAsDataURL(blob)};r.rec.start();ui.stop.hidden=false;ui.stop.disabled=false;ui.status.textContent='🔴 Kayıt yapılıyor (en fazla 30 saniye)';r.timer=setTimeout(finishRecording,30000)}catch(e){if(recording!==r)return;cancelRecording();ui.mic.disabled=false;ui.stop.hidden=ui.cancel.hidden=true;ui.status.textContent='Mikrofon açılamadı. Tarayıcı izinlerini kontrol et.'}}
+data.deleted=data.deleted||{};
+const peers={};let pairing=false;
+let node=null,timer=null,device=null,links={},networkStatus='',familyKey=null; const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join(''); const bytes=s=>new TextEncoder().encode(s); async function mac(s){return hex(await crypto.subtle.sign('HMAC',familyKey,bytes(s)))}
+function closePeers(){clearInterval(timer);timer=null;for(const p of Object.values(peers))p.dc.close();for(const n of Object.keys(peers))delete peers[n];if(node)node.destroy();node=null;pairing=false;device=null;links={};familyKey=null}
+function sendPacket(p,obj){if(!p.dc?.open||(familyKey&&!p.auth))return;const raw=JSON.stringify(obj);if(raw.length>6000000)return;const id=Math.random().toString(36);for(let i=0;i<raw.length;i+=8000)p.dc.send(JSON.stringify({id,part:raw.slice(i,i+8000),end:i+8000>=raw.length}));}
+function sync(p){if(!user)return;const allowed=m=>m.from===user&&(m.room==='group'||m.room===key(p.name));for(const m of data.messages.filter(allowed))sendPacket(p,{kind:'message',m});for(const [id,m] of Object.entries(data.deleted))if(allowed(m))sendPacket(p,{kind:'delete',id,m});sendPacket(p,{kind:'photo',photo:data.photos[user]||''})}
+function syncAll(){for(const p of Object.values(peers))try{sync(p)}catch(e){console.warn(e)}}
+function receive(p,o){if(!user||peers[p.name]!==p)return;const valid=m=>m&&m.from===p.name&&(m.room==='group'||m.room===key(p.name));if(o.kind==='message'&&valid(o.m)&&typeof o.m.id==='string'&&typeof o.m.body==='string'&&typeof o.m.time==='string'&&(!o.m.audio||/^data:audio\/[a-z0-9.+-]+(?:;[^,]*)?,/i.test(o.m.audio))&&!data.deleted[o.m.id]&&!data.messages.some(m=>m.id===o.m.id)){data.messages.push(o.m)}else if(o.kind==='delete'&&valid(o.m)&&typeof o.id==='string'&&/^[0-9][0-9.\-]+$/.test(o.id)){data.deleted[o.id]=o.m;data.messages=data.messages.filter(m=>!(m.id===o.id&&m.from===p.name))}else if(o.kind==='photo'&&typeof o.photo==='string'&&(!o.photo||o.photo.startsWith('data:image/jpeg;base64,'))){if(o.photo)data.photos[p.name]=o.photo;else delete data.photos[p.name]}else return;save();if(!pairing&&!recording&&document.querySelector('.messages')){const input=document.querySelector('.compose input');const draft=input?.value||'';chat();document.querySelector('.compose input').value=draft}}
+function refreshStatus(){const f=document.querySelector('#footerstatus');if(f&&storageOK)f.textContent='P2P • Bağlı: '+Object.values(peers).filter(p=>p.dc.open&&(!familyKey||p.auth)).length;const x=document.querySelector('#netstatus');if(x)x.textContent=networkStatus+' | Bağlı: '+Object.values(peers).filter(p=>p.dc.open&&(!familyKey||p.auth)).map(p=>p.name).join(', ')}
+function attachConnection(n,dc){if(peers[n]?.dc.open){dc.close();return}const p={name:n,dc,auth:!familyKey,challenge:hex(crypto.getRandomValues(new Uint8Array(24)))};peers[n]=p;const buf=Object.create(null);dc.on('open',()=>{if(peers[n]!==p)return;refreshStatus();if(familyKey){dc.send(JSON.stringify({hello:p.challenge}));setTimeout(()=>{if(peers[n]===p&&!p.auth)dc.close()},12000)}else try{sync(p)}catch(e){}});dc.on('close',()=>{if(peers[n]===p)delete peers[n];refreshStatus()});dc.on('error',()=>{if(peers[n]===p)delete peers[n];refreshStatus()});dc.on('data',async raw=>{if(peers[n]!==p)return;try{const v=JSON.parse(raw);if(familyKey){if(typeof v.hello==='string'&&/^[a-f0-9]{48}$/.test(v.hello)){dc.send(JSON.stringify({proof:await mac('proof:'+device+':'+dc.peer+':'+v.hello)}));return}if(typeof v.proof==='string'){if(v.proof===await mac('proof:'+dc.peer+':'+device+':'+p.challenge)){p.auth=true;refreshStatus();sync(p)}else dc.close();return}if(!p.auth)return;}if(typeof v.part!=='string'||typeof v.id!=='string')return;buf[v.id]=(buf[v.id]||'')+v.part;if(buf[v.id].length>6000000){delete buf[v.id];return}if(v.end){const o=JSON.parse(buf[v.id]);delete buf[v.id];receive(p,o)}}catch(e){}})}
+function persistLinks(){localStorage.setItem('ailem-links-'+user,JSON.stringify(links))}
+async function startPeer(){try{const owner=user;const secret=localStorage.getItem('ailem-family-code');if(secret){const k=await crypto.subtle.importKey('raw',bytes(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);if(user!==owner)return;familyKey=k;const ids={};for(const n of names)ids[n]='ailem-'+(await mac('device:'+n)).slice(0,48);if(user!==owner)return;device=ids[user];links=Object.fromEntries(names.filter(n=>n!==user).map(n=>[n,ids[n]]));}else{let k='ailem-device-'+user;device=localStorage.getItem(k);if(!device){device='ailem-'+Array.from(crypto.getRandomValues(new Uint8Array(24)),x=>x.toString(16).padStart(2,'0')).join('');localStorage.setItem(k,device)}links=JSON.parse(localStorage.getItem('ailem-links-'+user)||'{}');}if(typeof Peer==='undefined')throw Error('PeerJS yüklenemedi');node=new Peer(device);node.on('open',()=>{networkStatus='Bağlantı hizmeti hazır';refreshStatus();reconnect()});node.on('connection',dc=>{const n=Object.keys(links).find(n=>links[n]===dc.peer);if(!n||device<dc.peer){dc.close();return}attachConnection(n,dc)});node.on('error',e=>{networkStatus='Bağlantı: '+e.type;refreshStatus()});node.on('disconnected',()=>{networkStatus='Bağlantı hizmeti kesildi';refreshStatus()});timer=setInterval(reconnect,5000)}catch(e){networkStatus=e.message;refreshStatus()}}
+function reconnect(){if(!node||node.destroyed)return;if(node.disconnected){try{node.reconnect()}catch(e){}return}if(!node.open)return;for(const [n,id] of Object.entries(links)){if(device>=id||peers[n])continue;try{const dc=node.connect(id,{reliable:true,serialization:'json'});attachConnection(n,dc);setTimeout(()=>{if(peers[n]?.dc===dc&&!dc.open){dc.close();delete peers[n];refreshStatus()}},15000)}catch(e){}}}
+function pairPanel(){header();pairing=true;const panel=el('div',undefined,'profile');const code=el('input');code.placeholder='Ortak aile kodu';code.value=localStorage.getItem('ailem-family-code')||'';const generate=el('button','Yeni aile kodu oluştur','secondary');generate.onclick=()=>{code.value=hex(crypto.getRandomValues(new Uint8Array(16)))};const copy=el('button','Kodu kopyala','secondary');copy.onclick=async()=>{try{await navigator.clipboard.writeText(code.value);copy.textContent='Kopyalandı'}catch(e){code.select()}};const auto=el('button','Otomatik eşleştirmeyi etkinleştir');auto.onclick=()=>{const v=code.value.trim().toLowerCase();if(!/^[a-f0-9]{32}$/.test(v)){alert('32 karakterli aile kodunu gir veya oluştur.');return}localStorage.setItem('ailem-family-code',v);closePeers();chat();startPeer()};const off=el('button','Otomatik eşleştirmeyi kapat','secondary');off.onclick=()=>{localStorage.removeItem('ailem-family-code');closePeers();chat();startPeer()};panel.append(el('h2','Otomatik eşleştirme'),el('p','Bir cihazda kod oluştur, diğer aile cihazlarına özel olarak gönder. Her cihazda aynı kodu bir kez kaydet. Her üye ayrı hesapla giriş yapmalı.'),code,generate,copy,auto,off);const status=el('p',networkStatus);status.id='netstatus';const own=el('input');own.value=device||'';own.readOnly=true;const sel=el('select');for(const n of names.filter(n=>n!==user))sel.append(el('option',n));const inp=el('input');inp.placeholder='Karşı cihazın kalıcı kimliği';const load=()=>inp.value=links[sel.value]||'';sel.onchange=load;load();const add=el('button','Eşleştirmeyi kaydet');add.onclick=()=>{if(familyKey){alert('Önce otomatik eşleştirmeyi kapat.');return}const id=inp.value.trim();if(!/^ailem-[a-f0-9]{48}$/.test(id)||id===device||Object.entries(links).some(([n,v])=>n!==sel.value&&v===id)){status.textContent='Geçersiz veya tekrar kullanılan kimlik.';return}try{if(peers[sel.value]){peers[sel.value].dc.close();delete peers[sel.value]}links[sel.value]=id;persistLinks();reconnect();status.textContent='Kaydedildi. Karşı taraf da senin kimliğini kaydetmeli.'}catch(e){status.textContent='Kaydedilemedi: '+e.message}};const del=el('button','Eşleştirmeyi kaldır','secondary');del.onclick=()=>{if(familyKey){alert('Önce otomatik eşleştirmeyi kapat.');return}const n=sel.value;delete links[n];if(peers[n]){peers[n].dc.close();delete peers[n]}persistLinks();load();refreshStatus()};const back=el('button','Sohbete dön','secondary');back.onclick=()=>{pairing=false;chat()};panel.append(el('h2','Kalıcı P2P eşleştirme'),el('p','Her iki cihaz da birbirinin kimliğini bir kez kaydetmeli. Her aile üyesi için bu cihazda bir karşı cihaz kaydedilebilir.'),el('label','Bu cihazın kimliği'),own,el('label','Aile üyesi'),sel,inp,add,del,status,back);app.append(panel);footer();refreshStatus()}
+/* Browser compatibility diagnostics: no messages, family codes or credentials are sent. */
+function browserDescription(){
+  const ua=navigator.userAgent||'';
+  let b='Tarayıcı';
+  if(/GSA\//i.test(ua))b='Google uygulaması (uygulama içi tarayıcı)';
+  else if(/MiuiBrowser|MiBrowser/i.test(ua))b='Mi Browser';
+  else if(/SamsungBrowser/i.test(ua))b='Samsung Internet';
+  else if(/Edg(?:A|iOS)?\//i.test(ua))b='Microsoft Edge';
+  else if(/FxiOS|Firefox/i.test(ua))b='Firefox';
+  else if(/; wv\)|\bwv\b/i.test(ua))b='Android uygulama içi tarayıcı';
+  else if(/CriOS|Chrome|Chromium/i.test(ua))b='Chrome / Chromium';
+  else if(/Safari/i.test(ua)&&/Version\//i.test(ua))b='Safari';
+  else if(/AppleWebKit/i.test(ua))b='WebKit / uygulama içi tarayıcı';
+  const os=/iPhone|iPad|iPod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)?'iPhone / iPad':/Android/i.test(ua)?'Android':/Windows/i.test(ua)?'Windows':/Macintosh|Mac OS X/i.test(ua)?'macOS':/Linux/i.test(ua)?'Linux':'Cihaz';
+  return b+' · '+os;
+}
+async function testLocalRTC(){
+  const RTC=window.RTCPeerConnection||window.webkitRTCPeerConnection;
+  if(!RTC)return {state:'bad',detail:'WebRTC özelliği bu tarayıcıda bulunamadı.'};
+  let a,b,channel,reply,timer,closed=false;
+  try {
+    a=new RTC({iceServers:[]});b=new RTC({iceServers:[]});
+    const queueA=[],queueB=[];
+    const forward=(target,queue,candidate)=>{
+      if(!candidate||closed)return;
+      if(target.remoteDescription)target.addIceCandidate(candidate).catch(()=>{});
+      else queue.push(candidate);
+    };
+    a.onicecandidate=e=>forward(b,queueB,e.candidate);
+    b.onicecandidate=e=>forward(a,queueA,e.candidate);
+    const token='ailem-test-'+Math.random().toString(36).slice(2);
+    const success=new Promise(resolve=>{
+      b.ondatachannel=e=>{
+        reply=e.channel;
+        reply.onmessage=m=>{if(m.data===token&&reply.readyState==='open')reply.send(token)};
+      };
+      channel=a.createDataChannel('ailem-local-test');
+      channel.onmessage=e=>{if(e.data===token)resolve({state:'ok',detail:'Aynı tarayıcıda iki WebRTC kanalı arasında test mesajı gönderildi ve geri alındı.'})};
+      channel.onopen=()=>{try{channel.send(token)}catch(e){}};
+    });
+    const setup=(async()=>{
+      await a.setLocalDescription(await a.createOffer());
+      await b.setRemoteDescription(a.localDescription);
+      for(const c of queueB.splice(0))await b.addIceCandidate(c).catch(()=>{});
+      await b.setLocalDescription(await b.createAnswer());
+      await a.setRemoteDescription(b.localDescription);
+      for(const c of queueA.splice(0))await a.addIceCandidate(c).catch(()=>{});
+      return success;
+    })();
+    const timeout=new Promise(resolve=>{timer=setTimeout(()=>resolve({state:'warn',detail:'Yerel test 8 saniyede tamamlanamadı. Bu, karşı cihazın durumunu kesin olarak göstermez.'}),8000)});
+    return await Promise.race([setup,timeout]);
+  }catch(e){
+    return {state:'warn',detail:'WebRTC var ancak yerel bağlantı kurulamadı ('+(e.name||'hata')+').'};
+  }finally{
+    closed=true;clearTimeout(timer);
+    for(const item of [channel,reply,a,b])try{item?.close()}catch(e){}
+  }
+}
+async function openCompatibilityTest(){
+  if(document.querySelector('#compat-dialog'))return;
+  const previous=document.activeElement;
+  const overlay=el('div',undefined,'compat-overlay');
+  overlay.id='compat-dialog';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-labelledby','compat-title');
+  const box=el('div',undefined,'compat-box');
+  const heading=el('div',undefined,'compat-heading');
+  const title=el('h2','Tarayıcı uyumluluk testi');title.id='compat-title';
+  const close=el('button','Kapat','secondary');close.type='button';
+  heading.append(title,close);box.append(heading,el('p',browserDescription(),'compat-device'));
+  const note=el('p','Tarayıcı adı yaklaşık olarak algılanır. Yerel test başka bir aile cihazıyla bağlantıyı garanti etmez.','compat-note');
+  box.append(note);
+  const list=el('div',undefined,'compat-list');list.setAttribute('aria-live','polite');box.append(list);
+  const resultRows={};
+  const add=(key,label)=>{
+    const row=el('div',undefined,'compat-row'),top=el('div',undefined,'compat-row-top');
+    const badge=el('span','Bekleniyor','compat-badge compat-pending'),detail=el('small','');
+    top.append(el('strong',label),badge);row.append(top,detail);list.append(row);
+    resultRows[key]={badge,detail};
+  };
+  const set=(key,state,detail)=>{
+    const row=resultRows[key];
+    row.badge.className='compat-badge compat-'+state;
+    row.badge.textContent={ok:'Uygun',bad:'Sorun var',warn:'Kontrol et',pending:'Test ediliyor',info:'Bilgi'}[state];
+    row.detail.textContent=detail;
+  };
+  add('secure','Güvenli bağlantı');add('network','İnternet durumu');add('storage','Mesaj depolama');add('crypto','Eşleştirme kodu desteği');add('rtc','WebRTC / P2P');add('library','P2P bağlantı kütüphanesi');add('loop','Yerel P2P mesaj testi');add('audio','Ses kaydı ve oynatma');add('microphone','Mikrofon izni');
+  const microphone=el('button','Mikrofonu kontrol et','secondary');microphone.type='button';
+  let micBusy=false,active=true,generation=0;
+  microphone.onclick=async()=>{
+    if(micBusy)return;
+    if(!navigator.mediaDevices?.getUserMedia){set('microphone','bad','Mikrofon erişimi bu ortamda kullanılamıyor. Siteyi doğrudan tarayıcıda HTTPS ile aç.');return}
+    micBusy=true;microphone.disabled=true;set('microphone','pending','Mikrofon izni bekleniyor…');
+    let stream;
+    try{
+      stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      const available=stream.getAudioTracks().some(t=>t.readyState==='live');
+      if(active)set('microphone',available?'ok':'warn',available?'Mikrofon erişimi başarılı. Ses kaydedilmedi veya gönderilmedi.':'Etkin mikrofon bulunamadı.');
+    }catch(e){
+      if(active)set('microphone','warn',e.name==='NotAllowedError'?'Mikrofon izni verilmedi veya erişim engellendi. Site izinlerini kontrol et.':e.name==='NotFoundError'?'Mikrofon bulunamadı.':e.name==='NotReadableError'?'Mikrofon şu anda kullanılamıyor.':'Mikrofon testi başarısız ('+(e.name||'hata')+').');
+    }finally{
+      stream?.getTracks().forEach(t=>t.stop());micBusy=false;microphone.disabled=false;
+    }
+  };
+  box.append(microphone);
+  const peersTitle=el('h3','Aile bağlantıları'),peerStatus=el('p',''),peerList=el('div',undefined,'compat-list');
+  box.append(peersTitle,peerStatus,peerList);
+  const info=el('small','Karşı cihazlar aynı aile koduyla giriş yapmış ve uygulama açık olmalıdır. Bazı ağlarda doğrudan P2P bağlantısı engellenebilir.','compat-note');
+  box.append(info);
+  const actions=el('div',undefined,'compat-actions');
+  const retry=el('button','Testi yenile');retry.type='button';
+  const done=el('button','Tamam','secondary');done.type='button';
+  actions.append(retry,done);box.append(actions);overlay.append(box);document.body.append(overlay);
+  function updatePeers(){
+    if(!active)return;
+    if(!user){
+      peerStatus.textContent='Aile bağlantılarını görmek için hesabına giriş yap.';peerList.replaceChildren();return;
+    }
+    const summary=!node?'Bağlantı hizmeti başlatılmadı.':node.destroyed?'Bağlantı hizmeti durdu.':node.disconnected?'Bağlantı hizmeti kesildi.':node.open?'Bağlantı hizmeti hazır.':'Bağlantı hizmeti açılıyor…';
+    peerStatus.textContent=summary+(networkStatus&&networkStatus!==summary.replace(/\.$/,'')?' · '+networkStatus:'');
+    const rows=[];
+    for(const n of names.filter(n=>n!==user)){
+      const p=peers[n],connected=!!(p?.dc?.open&&(!familyKey||p.auth));
+      const state=connected?'ok':!links[n]?'info':'warn';
+      const label=connected?'Bağlı':!links[n]?'Eşleştirilmemiş':p?.dc?.open?'Doğrulama bekleniyor':p?'Bağlanıyor…':'Karşı cihaz bekleniyor';
+      const row=el('div',undefined,'compat-row-top');row.append(el('strong',n),el('span',label,'compat-badge compat-'+state));rows.push(row);
+    }
+    peerList.replaceChildren(...rows);
+  }
+  function networkCheck(){
+    if(!active)return;
+    set('network',navigator.onLine===false?'bad':'info',navigator.onLine===false?'Tarayıcı çevrimdışı görünüyor.':'Tarayıcı çevrimiçi görünüyor. Bu tek başına P2P bağlantısını doğrulamaz.');
+  }
+  async function run(){
+    const attempt=++generation;retry.disabled=true;
+    set('secure',window.isSecureContext?'ok':'bad',window.isSecureContext?(location.protocol==='https:'?'HTTPS etkin.':'Güvenli yerel ortam etkin. GitHub Pages adresini kullanman önerilir.'):'Güvenli bağlantı yok. GitHub Pages HTTPS adresini kullan.');
+    networkCheck();
+    let storage=false,temp='ailem-compat-test-'+Date.now()+'-'+Math.random();
+    try{localStorage.setItem(temp,'ok');storage=localStorage.getItem(temp)==='ok'}catch(e){}finally{try{localStorage.removeItem(temp)}catch(e){}}
+    set('storage',storage?'ok':'bad',storage?'Geçici test verisi yazıldı, okundu ve silindi. Mesaj geçmişine dokunulmadı.':'Tarayıcı verisi yazılamıyor. Depolama iznini ve boş alanı kontrol et.');
+    const rtc=window.RTCPeerConnection||window.webkitRTCPeerConnection;
+    set('rtc',rtc?'ok':'bad',rtc?'WebRTC arayüzü mevcut. Yerel mesaj testi ayrıca yapılıyor.':'WebRTC bulunamadı. Siteyi Safari, Chrome veya Edge gibi güncel bir tarayıcıda aç.');
+    set('library',typeof Peer==='function'?'ok':'bad',typeof Peer==='function'?'PeerJS yüklendi.':'PeerJS yüklenemedi. İnternet bağlantısını kontrol edip sayfayı yeniden aç.');
+    const canMic=!!navigator.mediaDevices?.getUserMedia;
+    const canRecord=typeof window.MediaRecorder==='function';
+    const audio=el('audio');
+    const formats=[['WebM / Opus','audio/webm;codecs=opus'],['MP4 / AAC','audio/mp4;codecs=mp4a.40.2'],['Ogg / Opus','audio/ogg;codecs=opus']];
+    const recordable=formats.filter(f=>{try{return canRecord&&typeof MediaRecorder.isTypeSupported==='function'&&MediaRecorder.isTypeSupported(f[1])}catch(e){return false}}).map(f=>f[0]);
+    const playable=formats.filter(f=>{try{return !!audio.canPlayType(f[1])}catch(e){return false}}).map(f=>f[0]);
+    set('audio',canMic&&canRecord?'info':'warn',(canMic&&canRecord?'Kayıt arayüzü mevcut.':'Ses kaydı arayüzü eksik.')+' Kayıt formatları: '+(recordable.join(', ')||'belirlenemedi')+'. Oynatma formatları: '+(playable.join(', ')||'belirlenemedi')+'.');
+    if(!micBusy)set('microphone',canMic?'info':'warn',canMic?'İzni sınamak için Mikrofonu kontrol et düğmesine bas.':'Mikrofon erişim arayüzü yok.');
+    microphone.disabled=!canMic||micBusy;
+    set('crypto','pending','Yerel şifreleme işlemi sınanıyor…');
+    set('loop','pending','Yerel veri kanalı açılıyor…');
+    const cryptoCheck=(async()=>{
+      try{
+        const testKey=await crypto.subtle.importKey('raw',new Uint8Array(32),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+        const signature=await crypto.subtle.sign('HMAC',testKey,new TextEncoder().encode('ailem-test'));
+        if(active&&attempt===generation)set('crypto',signature.byteLength===32?'ok':'warn','Eşleştirme için kullanılan yerel HMAC işlemi '+(signature.byteLength===32?'başarılı.':'beklenen sonucu vermedi.'));
+      }catch(e){if(active&&attempt===generation)set('crypto','bad','Eşleştirme için gereken kriptografi çalışmıyor. Güvenli HTTPS adresini kullan.')}
+    })();
+    const loopCheck=testLocalRTC().then(r=>{if(active&&attempt===generation)set('loop',r.state,r.detail)});
+    updatePeers();
+    await Promise.all([cryptoCheck,loopCheck]);
+    if(active&&attempt===generation)retry.disabled=false;
+  }
+  const interval=setInterval(()=>{updatePeers();networkCheck()},2000);
+  function dismiss(){
+    if(!active)return;active=false;generation++;clearInterval(interval);
+    document.removeEventListener('keydown',onKey);
+    if('inert' in app)app.inert=false;
+    overlay.remove();
+    if(previous?.isConnected)previous.focus();
+    else document.querySelector('#compat-open')?.focus();
+  }
+  function onKey(e){
+    if(e.key==='Escape'){e.preventDefault();dismiss();return}
+    if(e.key!=='Tab')return;
+    const buttons=[...box.querySelectorAll('button:not(:disabled)')];
+    if(!buttons.length)return;
+    if(e.shiftKey&&(document.activeElement===buttons[0]||!box.contains(document.activeElement))){e.preventDefault();buttons.at(-1).focus()}
+    else if(!e.shiftKey&&(document.activeElement===buttons.at(-1)||!box.contains(document.activeElement))){e.preventDefault();buttons[0].focus()}
+  }
+  close.onclick=done.onclick=dismiss;retry.onclick=run;
+  overlay.onclick=e=>{if(e.target===overlay)dismiss()};
+  document.addEventListener('keydown',onKey);
+  if('inert' in app)app.inert=true;
+  close.focus();await run();
+}
+
+save();login();
+</script></html>
