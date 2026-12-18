@@ -1,6 +1,6 @@
 # Ailem – multiple-family pilot (not deployed)
 
-Separate, locally tested backend and browser-compatible onboarding client. Does not replace private Ailem 8.1 or reuse its D1 database or credentials.
+Locally tested 9.0 pilot frontend and backend. The combined Worker retains the private 8.1 routes and adds a separate public namespace and D1 binding. No private records are imported.
 
 ## Design
 - A new user chooses a unique username, display name and personal password. An account-specific ECDSA signing key is generated in the browser, encrypted using a password-derived AES-GCM key, and stored with a hash of an independent download token. Passwords and plaintext private keys are not sent to the server.
@@ -9,14 +9,14 @@ Separate, locally tested backend and browser-compatible onboarding client. Does 
 - Family member listing, push, list and part routes enforce account signature and family membership. Recipients must belong to the same family. Persisted message payloads are opaque ciphertext.
 - Shared family encryption model, not independently end-to-end confidential from all other family members if they obtain another member's encrypted packets. Server access checks enforce individual mailbox isolation.
 
-## Separate Cloudflare setup
-1. Create new D1 database such as ailem-genel (do not alter ailem-mesajlar).
-2. Run schema.sql on that new database only.
-3. Create separate Worker ailem-genel-sunucu, use worker.mjs code, bind the new database as DB, deploy. No private single-family enrollment secret is reused.
-4. Check GET /health: service ailem-public-pilot, protocol 1, ready true.
-5. Configure browser client with exact new Worker URL. Integrate with Ailem interface, check existing message, game, poll, media and device features, then real-device test before publishing.
+## Same Worker, separate databases
+1. Create a new, empty D1 database named `ailem-genel`. Leave the existing `ailem-mesajlar` untouched.
+2. On the existing private Worker, preserve `DB` and `ENROLLMENT_KEY`. Add another D1 binding named `PUBLIC_DB` to the new database.
+3. Deploy `combined-worker.mjs` in the existing Worker. Keep the previous deployed version available for rollback.
+4. Verify GET `/health` still returns the private protocol and readiness; verify GET `/public/health` returns `ailem-public-pilot`, protocol 1, ready true. The public tables are initialized automatically; no SQL console is required.
+5. Test `Ailem_9_0.html` with two disposable families on real devices; do not use actual private messages for initial testing. The public app uses a separate local IndexedDB, and encrypted backups require the same family and account IDs. Existing 8.1 is unchanged.
 
-Public rollout requires additional security review, abuse protection (e.g. Cloudflare rate-limiting/Turnstile), retention/deletion policy, invite revocation, account recovery and password rotation, quota and media tests. Basic rate/size limits are implemented for a small pilot only. Initial version supports one family per account. No production migration or frontend publication has occurred.
+Public rollout requires additional security review, abuse protection (e.g. Cloudflare rate-limiting/Turnstile), retention/deletion policy, invite revocation, account recovery and password rotation, quota and media tests. Basic rate/size limits are implemented for a small pilot only. Initial version supports one family per account. No production migration or live Cloudflare deployment has occurred. The application remains a pilot.
 
 ## Local test
-Node 24: node public-family/test.mjs. D1 is simulated with SQLite. Tests exercise personal signup/login, invite creation/expiry, automatic joining, signed access, cross-family isolation, wrong-password rejection, storage encryption, mailbox and repeat-send checks. Existing private service is not contacted.
+Node 24: node public-family/test.mjs. D1 is simulated with SQLite. Tests exercise personal signup/login, invite creation/expiry, automatic joining, signed access, cross-family isolation, wrong-password rejection, storage encryption, mailbox and repeat-send checks. Existing private service is not contacted. Run `node public-family/combined-test.mjs` to check combined routing and database separation; run `node public-family/ui-test.mjs` for app account/device, vault, and messaging tests using a mocked DOM and SQLite.
