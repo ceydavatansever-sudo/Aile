@@ -1,8 +1,13 @@
 from pathlib import Path
 import re, hashlib, base64
 root=Path(__file__).resolve().parent.parent
-original=(root/'Ailem_7_0_1.html').read_text()
-js=(root/'v701.js').read_text()
+baseline=root/'Ailem_7_0_1.html'
+if not baseline.exists(): baseline=root/'index.html'
+original=baseline.read_text()
+inline=re.findall(r'<script>(.*?)</script>',original,re.S)
+source=root/'v701.js'
+js=source.read_text() if source.exists() else max(inline,key=len)
+old=js
 adapter=(root/'server/relay-client.js').read_text()
 def change(old,new):
  global js
@@ -35,7 +40,6 @@ change('showVaultScreen();\n','showVaultScreen();\n') # final insertion below
 assert js.rstrip().endswith('showVaultScreen();')
 js=js.rstrip()[:-len('showVaultScreen();')]+'\n'+adapter+'\nfunction startPeer(){return relayStart()}\nshowVaultScreen();\n'
 # replace exact original inline JS; preserve all preceding inline scripts
-old=(root/'v701.js').read_text()
 assert old in original
 html=original.replace(old,js,1).replace('<title>Ailem 7.0.1</title>','<title>Ailem 8.0 Test</title>')
 # update script hash, remove unused third-party PeerJS script from preview
