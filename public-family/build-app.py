@@ -1,8 +1,8 @@
 from pathlib import Path
 import hashlib,base64,re
 root=Path(__file__).resolve().parent.parent
-src=(root/'v810.js').read_text()
 html=(root/'Ailem_8_1.html').read_text()
+src=re.findall(r'<script>(.*?)</script>',html,re.S)[-1]
 def rep(a,b):
  global src
  assert a in src,a[:100]
