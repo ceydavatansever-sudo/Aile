@@ -8,7 +8,7 @@ class Statement{constructor(s,args=[]){this.s=s;this.args=args}bind(...args){ret
 const publicDb={prepare:s=>new Statement(s),async batch(ss){sqlite.exec('BEGIN');try{const out=[];for(const s of ss)out.push(await s.run());sqlite.exec('COMMIT');return out}catch(e){sqlite.exec('ROLLBACK');throw e}}};
 const fetcher=(url,opts)=>worker.fetch(new Request(url,{...opts,headers:{...opts.headers,origin:'https://ceydavatansever-sudo.github.io','cf-connecting-ip':'192.0.2.11'}}),{PUBLIC_DB:publicDb});
 class Node{constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.style={};this.classList={add(){},toggle(){},remove(){}};this.value='';this.textContent='';}append(...x){this.children.push(...x);for(const y of x)if(y&&typeof y==='object')y.parent=this}replaceChildren(...x){this.children=[];this.append(...x)}after(x){if(this.parent)this.parent.children.splice(this.parent.children.indexOf(this)+1,0,x)}insertBefore(x,y){this.children.splice(this.children.indexOf(y),0,x)}setAttribute(){}focus(){}querySelector(){return null}querySelectorAll(){return []}}
-const src=readFileSync(new URL('../v900.js',import.meta.url),'utf8').replace(/showVaultScreen\(\);\s*$/,'');
+const src=Array.from(readFileSync(new URL('../Ailem_9_0.html',import.meta.url),'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)).at(-1)[1].replace(/showVaultScreen\(\);\s*$/,'');
 function device(){
  const root=new Node('app'),body=new Node('body'),records=new Map();
  const document={body,hidden:false,visibilityState:'visible',querySelector:s=>s==='#app'?root:null,querySelectorAll:()=>[],createElement:t=>new Node(t),addEventListener(){}};
