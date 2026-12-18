@@ -1,0 +1,20 @@
+name: Ailem iOS Pilot (Intel Mac)
+on:
+  push:
+    branches: [ailem-ios-pilot-intel]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-15-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build device IPA for AltStore Classic
+        run: bash mobile/ios/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ailem-iOS-Pilot
+          path: mobile/ios/build/Ailem_8_2_iOS_Pilot.ipa
+          retention-days: 14
