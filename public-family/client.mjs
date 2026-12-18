@@ -38,8 +38,8 @@ export async function parseInvite(url){
 }
 export class AilemPublicClient{
  constructor(url,fetcher=fetch){
-  const u=new URL(url);if(u.protocol!=='https:'||u.pathname!=='/'||u.username||u.password||u.search||u.hash)throw Error('Sunucu adresi geçersiz.');
-  this.url=u.origin;this.fetcher=fetcher;this.session=null
+  const u=new URL(url);if(u.protocol!=='https:'||!['/','/public','/public/'].includes(u.pathname)||u.username||u.password||u.search||u.hash)throw Error('Sunucu adresi geçersiz.');
+  this.url=u.origin+(u.pathname==='/'?'':'/public');this.fetcher=fetcher;this.session=null
  }
  async request(path,extra,s=null){
   const b=s?{actor:s.actor,ts:Date.now(),...extra}:extra,body=JSON.stringify(b),headers={'content-type':'application/json'};
