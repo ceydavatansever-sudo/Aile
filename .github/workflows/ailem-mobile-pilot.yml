@@ -21,6 +21,7 @@ jobs:
       - name: Generate first-party assets
         run: |
           python3 mobile/shared/icon.py 192 mobile/android/app/src/main/res/drawable-nodpi/ic_launcher.png
+          mkdir -p mobile/android/app/src/main/assets
           cp mobile/shared/download.js mobile/android/app/src/main/assets/download.js
       - name: Build Android test package
         working-directory: mobile/android
