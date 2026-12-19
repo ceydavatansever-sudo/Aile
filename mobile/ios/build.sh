@@ -19,5 +19,5 @@ plutil -lint "$APP/Info.plist"
 file "$APP/Ailem"
 # Local ad-hoc signature is intentionally NOT an App Store / distribution signature.
 codesign --force --sign - --timestamp=none "$APP"
-(cd "$OUT"; /usr/bin/zip -qry Ailem_8_2_1_iOS_Pilot.ipa Payload)
-unzip -t "$OUT/Ailem_8_2_1_iOS_Pilot.ipa"
+(cd "$OUT"; /usr/bin/zip -qry Ailem_8_3_0_iOS_Pilot.ipa Payload)
+unzip -t "$OUT/Ailem_8_3_0_iOS_Pilot.ipa"
