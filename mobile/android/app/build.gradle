@@ -3,11 +3,11 @@ android {
     namespace 'tr.ailem.mobile'
     compileSdk 35
     defaultConfig {
-        applicationId 'tr.ailem.mobile.passwordpilot'
+        applicationId 'tr.ailem.mobile.v83pilot'
         minSdk 26
         targetSdk 35
-        versionCode 2
-        versionName '8.2.1-mobile-pilot'
+        versionCode 3
+        versionName '8.3.0'
     }
     buildTypes {
         release { minifyEnabled false }
