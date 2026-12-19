@@ -2,6 +2,19 @@ package tr.ailem.mobile;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.KeyguardManager;
+import android.content.Context;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.widget.EditText;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -54,6 +67,119 @@ public final class MainActivity extends Activity {
     private byte[] exportBytes;
     private boolean useEarlyScript;
     private String downloadScript;
+    private static final int PASSWORD_AUTH = 13;
+    private static final String KEY_ALIAS = "ailem-family-password-v1";
+    private static final String PASSWORD_PREFS = "ailem-private-password";
+    private String pendingPassword;
+    private boolean pendingFill;
+    // The native password vault never reads a page password. The only insertion
+    // target is the original family login form, not recovery or invitation fields.
+    private static final String FIND_LOGIN = """
+        if(window.top!==window||location.origin!=='https://ceydavatansever-sudo.github.io'||
+          location.pathname!=='/Aile/Ailem_8_1.html')return false;
+        const p=document.querySelector('form.login input[autocomplete="current-password"][placeholder="Aile şifreni yaz"]');
+        if(!p||!p.form||p.form.querySelector('h2')?.textContent!=='Aile şifresini gir')return false;
+        """;
+    private String loginCheck(String action){return "(()=>{"+FIND_LOGIN+action+"})()";}
+    private boolean onAilemPage(){return web!=null&&trustedPage(parse(web.getUrl()));}
+    private void requireLogin(Runnable action){
+        if(!onAilemPage()){toast("Önce aile giriş ekranını aç.");return;}
+        web.evaluateJavascript(loginCheck("return true;"),r->{
+            if("true".equals(r)&&onAilemPage()&&!isFinishing())action.run();
+            else toast("Önce aile şifresi ekranını aç.");
+        });
+    }
+    private void fillPassword(String value){
+        if(!onAilemPage())return;
+        web.evaluateJavascript(loginCheck("p.value="+JSONObject.quote(value)+";p.dispatchEvent(new Event('input',{bubbles:true}));return true;"),r->{
+            if(!"true".equals(r))toast("Aile giriş ekranını açıp tekrar dene.");
+        });
+    }
+    private void passwordMenu(){
+        if(pendingPassword!=null||pendingFill)return;
+        new AlertDialog.Builder(this).setTitle("Şifreler")
+            .setItems(new String[]{"Kayıtlı şifreyi doldur","Şifreyi kaydet ve doldur","Kaydedilen şifreyi unut"},(d,i)->{
+                if(i==0)requireLogin(()->authenticatePassword(null,true));
+                else if(i==1)requireLogin(this::askPassword);
+                else new AlertDialog.Builder(this).setTitle("Şifre unutulsun mu?")
+                    .setMessage("Yalnızca bu uygulamada kayıtlı şifre silinir. Aile kasası ve mesajlar silinmez.")
+                    .setNegativeButton("İptal",null).setPositiveButton("Unut",(x,y)->forgetPassword()).show();
+            }).setNegativeButton("Kapat",null).show();
+    }
+    private void askPassword(){
+        EditText input=new EditText(this); input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(128)});
+        input.setHint("Ortak aile şifresi");
+        input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        LinearLayout layout=new LinearLayout(this); layout.setPadding(32,12,32,4); layout.addView(input,new LinearLayout.LayoutParams(-1,-2));
+        new AlertDialog.Builder(this).setTitle("Bu cihazda şifreyi hatırla")
+          .setMessage("Sadece kendine ait güvendiğin cihazda kaydet. Şifre cihaz kilidiyle korunur; başkalarıyla paylaşılmaz.")
+          .setView(layout).setNegativeButton("İptal",null)
+          .setPositiveButton("Kaydet ve doldur",(d,i)->{
+              String value=input.getText().toString();input.setText("");
+              if(value.isEmpty()){toast("Aile şifresini yaz.");return;}
+              authenticatePassword(value,false);
+          }).show();
+    }
+    private android.content.SharedPreferences passwordPrefs(){return getSharedPreferences(PASSWORD_PREFS,Context.MODE_PRIVATE);}
+    private void authenticatePassword(String value,boolean fill){
+        if(!onAilemPage()||pendingPassword!=null||pendingFill)return;
+        if(fill&&!passwordPrefs().contains("encrypted")){toast("Henüz şifre kaydedilmedi.");return;}
+        KeyguardManager km=(KeyguardManager)getSystemService(KEYGUARD_SERVICE);
+        if(km==null||!km.isDeviceSecure()){toast("Önce telefonuna ekran kilidi ekle.");return;}
+        Intent intent=km.createConfirmDeviceCredentialIntent("Ailem – Şifreler","Cihaz kilidini doğrula.");
+        if(intent==null){toast("Cihaz kilidi doğrulanamadı.");return;}
+        pendingPassword=value;pendingFill=fill;
+        try{startActivityForResult(intent,PASSWORD_AUTH);}
+        catch(Exception e){pendingPassword=null;pendingFill=false;toast("Cihaz kilidi doğrulanamadı.");}
+    }
+    private SecretKey passwordKey(boolean create) throws Exception{
+        KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+        if(ks.containsAlias(KEY_ALIAS))return (SecretKey)ks.getKey(KEY_ALIAS,null);
+        if(!create)throw new IllegalStateException("Password key unavailable");
+        KeyGenerator generator=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");
+        KeyGenParameterSpec.Builder spec=new KeyGenParameterSpec.Builder(KEY_ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
+          .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+          .setKeySize(256).setUserAuthenticationRequired(true);
+        if(Build.VERSION.SDK_INT>=30)spec.setUserAuthenticationParameters(30,KeyProperties.AUTH_DEVICE_CREDENTIAL|KeyProperties.AUTH_BIOMETRIC_STRONG);
+        else spec.setUserAuthenticationValidityDurationSeconds(30);
+        generator.init(spec.build());return generator.generateKey();
+    }
+    private void savePassword(String value) throws Exception{
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,passwordKey(true));
+        byte[] clear=value.getBytes(StandardCharsets.UTF_8);
+        try{
+            String enc=Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP)+":"+Base64.encodeToString(cipher.doFinal(clear),Base64.NO_WRAP);
+            if(!passwordPrefs().edit().putString("encrypted",enc).commit())throw new IllegalStateException("Write failed");
+        }finally{java.util.Arrays.fill(clear,(byte)0);}
+    }
+    private String readPassword() throws Exception{
+        String entry=passwordPrefs().getString("encrypted","");
+        String[] parts=entry.split(":",-1);if(parts.length!=2)throw new IllegalStateException("Invalid record");
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE,passwordKey(false),new GCMParameterSpec(128,Base64.decode(parts[0],Base64.NO_WRAP)));
+        byte[] clear=cipher.doFinal(Base64.decode(parts[1],Base64.NO_WRAP));
+        try{return new String(clear,StandardCharsets.UTF_8);}finally{java.util.Arrays.fill(clear,(byte)0);}
+    }
+    private void forgetPassword(){
+        try{
+            KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);ks.deleteEntry(KEY_ALIAS);
+            if(!passwordPrefs().edit().remove("encrypted").commit())throw new IllegalStateException("Write failed");
+            toast("Kaydedilen şifre unutuldu.");
+        }catch(Exception e){toast("Şifre silinemedi. Tekrar dene.");}
+    }
+    private void passwordAuthResult(int result){
+        String value=pendingPassword;boolean fill=pendingFill;pendingPassword=null;pendingFill=false;
+        if(result!=RESULT_OK||(!fill&&value==null)||!onAilemPage())return;
+        // Recheck the exact password screen after returning from device authentication.
+        requireLogin(()->{
+            try{
+                if(fill)fillPassword(readPassword());
+                else{savePassword(value);fillPassword(value);toast("Şifre bu cihazda kaydedildi.");}
+            }catch(Exception e){toast("Şifre işlemi tamamlanamadı. Cihaz kilidini kontrol et veya kayıtlı şifreyi unutup tekrar kaydet.");}
+        });
+    }
 
     static boolean trustedOrigin(Uri u) {
         return u != null && "https".equals(u.getScheme()) &&
@@ -77,8 +203,15 @@ public final class MainActivity extends Activity {
                 return i;
             });
         }
+        LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout toolbar=new LinearLayout(this);toolbar.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        Button passwords=new Button(this);passwords.setText("Şifreler");passwords.setAllCaps(false);passwords.setOnClickListener(v->passwordMenu());
+        toolbar.addView(passwords,new LinearLayout.LayoutParams(-2,-2));
+        content.addView(toolbar,new LinearLayout.LayoutParams(-1,-2));
+        FrameLayout pane=new FrameLayout(this);content.addView(pane,new LinearLayout.LayoutParams(-1,0,1));
+        root.addView(content,new FrameLayout.LayoutParams(-1,-1));
         web = new WebView(this);
-        root.addView(web,new FrameLayout.LayoutParams(-1,-1));
+        pane.addView(web,new FrameLayout.LayoutParams(-1,-1));
         errorView = new LinearLayout(this); errorView.setOrientation(LinearLayout.VERTICAL);
         errorView.setGravity(Gravity.CENTER);errorView.setPadding(36,24,36,24);
         errorView.setBackgroundColor(Color.rgb(244,247,246));errorView.setVisibility(View.GONE);
@@ -86,7 +219,7 @@ public final class MainActivity extends Activity {
         TextView desc = new TextView(this);desc.setText("İnternet bağlantını kontrol edip tekrar dene.");desc.setPadding(0,16,0,16);desc.setGravity(Gravity.CENTER);
         Button retry = new Button(this);retry.setText("Tekrar dene");retry.setOnClickListener(v -> {errorView.setVisibility(View.GONE);web.loadUrl(PAGE);});
         errorView.addView(title);errorView.addView(desc);errorView.addView(retry);
-        root.addView(errorView,new FrameLayout.LayoutParams(-1,-1));
+        pane.addView(errorView,new FrameLayout.LayoutParams(-1,-1));
         setContentView(root);
 
         WebView.setWebContentsDebuggingEnabled(false);
@@ -201,11 +334,12 @@ public final class MainActivity extends Activity {
     }
     @Override public void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
+        if(code==PASSWORD_AUTH){passwordAuthResult(result);return;}
         if(code==PICK&&chooser!=null){ValueCallback<Uri[]> cb=chooser;chooser=null;cb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result,data));}
         if(code==SAVE){byte[] bytes=exportBytes;exportBytes=null;if(result==RESULT_OK&&data!=null&&bytes!=null){
             Uri dest=data.getData();new Thread(()->{try(OutputStream o=getContentResolver().openOutputStream(dest)){if(o==null)throw new IllegalStateException();o.write(bytes);runOnUiThread(()->toast("Dosya kaydedildi."));}catch(Exception e){runOnUiThread(()->toast("Dosya kaydedilemedi."));}finally{java.util.Arrays.fill(bytes,(byte)0);}}).start();
         }else if(bytes!=null)java.util.Arrays.fill(bytes,(byte)0);}
     }
     @Override public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}
-    @Override public void onDestroy(){if(chooser!=null)chooser.onReceiveValue(null);if(microphone!=null)microphone.deny();clearTransfer();if(exportBytes!=null)java.util.Arrays.fill(exportBytes,(byte)0);if(web!=null)web.destroy();super.onDestroy();}
+    @Override public void onDestroy(){if(chooser!=null)chooser.onReceiveValue(null);if(microphone!=null)microphone.deny();clearTransfer();if(exportBytes!=null)java.util.Arrays.fill(exportBytes,(byte)0);pendingPassword=null;pendingFill=false;if(web!=null)web.destroy();super.onDestroy();}
 }
