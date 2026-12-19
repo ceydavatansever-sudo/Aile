@@ -63,7 +63,7 @@ final class DesktopDelegate: NSObject, NSApplicationDelegate, WKNavigationDelega
         failureLabel.alignment = .center;failureLabel.font=NSFont.systemFont(ofSize:16)
         let retry=NSButton(title:"Tekrar dene",target:self,action:#selector(reload))
         failure=NSStackView(views:[failureLabel,retry])
-        failure.orientation = .vertical;failure.alignment = .center;failure.spacing=16
+        failure.orientation = .vertical;failure.alignment = .centerX;failure.spacing=16
         failure.translatesAutoresizingMaskIntoConstraints=false;failure.isHidden=true
         content.addSubview(failure)
         NSLayoutConstraint.activate([
