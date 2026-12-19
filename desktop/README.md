@@ -1,0 +1,7 @@
+# Ailem 8.2 desktop pilot
+Separate native Windows and macOS application shells using the same deployed HTTPS Ailem 8.1 page and existing Cloudflare relay. No changes are made to the web app, server, mobile applications, or family data. A browser's existing vault does not automatically transfer to a native-app vault; use the documented family enrollment/backup flow.
+ 
+- Windows: portable x64 single-file .NET 10 WinForms + Microsoft WebView2 container. The current Microsoft Edge WebView2 Runtime is required (typically present on modern Windows). The binary is not Authenticode-signed; it is a private pilot, not a store submission.
+- macOS: universal Intel and Apple Silicon .app targeting macOS 12+, distributed as ZIP to retain app bundle structure. Uses AppKit and native WKWebView. Ad-hoc signed, not Apple Developer ID signed or notarized; macOS may block it depending on security settings.
+- Only the exact first-party Ailem 8.1 HTTPS page may navigate in the embedded view. External user links open in the default browser. No credentials or message data are shipped. Certificate failures are not bypassed. Microphone access is user-controlled. Downloads use native dialogs, with specific restrictions for local Ailem data/blob exports. 
+- URL and download boundary self-tests run at build time. Real installations, login, message delivery, voice capture, file upload/export and notifications require device testing. Notification behavior while the app is closed is not provided by this wrapper.
