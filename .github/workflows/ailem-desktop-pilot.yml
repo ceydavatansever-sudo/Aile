@@ -1,0 +1,47 @@
+name: Ailem 8.2 Desktop Pilot
+on:
+  push:
+    branches: [ailem-desktop-pilot]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build Windows x64 portable executable
+        shell: pwsh
+        run: |
+          python desktop/windows/make_icon.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet publish desktop/windows/Ailem.csproj -c Release -r win-x64 --self-contained true -o desktop/windows/publish
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem desktop/windows/publish
+          $exe = (Resolve-Path desktop/windows/publish/Ailem.exe).Path
+          $test = Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru
+          if ($test.ExitCode -ne 0) { throw 'Self-test failed' }
+          New-Item -ItemType Directory -Force desktop/artifacts | Out-Null
+          Copy-Item $exe desktop/artifacts/Ailem_8_2_Windows_Pilot.exe
+          Get-FileHash desktop/artifacts/Ailem_8_2_Windows_Pilot.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ailem-Windows-Pilot
+          path: desktop/artifacts/Ailem_8_2_Windows_Pilot.exe
+          retention-days: 14
+  macos:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and validate universal Intel + Apple Silicon macOS application
+        run: bash desktop/macos/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ailem-macOS-Pilot
+          path: desktop/macos/build/Ailem_8_2_macOS_Pilot.zip
+          retention-days: 14
