@@ -1,0 +1,44 @@
+{
+  "name": "Ailem",
+  "identifier": "tr.ailem.source",
+  "sourceURL": "https://ceydavatansever-sudo.github.io/Aile/ailem-altstore.json",
+  "subtitle": "Aileye özel test sürümleri",
+  "description": "Ailem için AltStore Classic güncelleme kaynağı.",
+  "iconURL": "https://ceydavatansever-sudo.github.io/Aile/ailem-icon.png",
+  "website": "https://ceydavatansever-sudo.github.io/Aile/Ailem_8_3.html",
+  "tintColor": "#167D67",
+  "apps": [
+    {
+      "name": "Ailem",
+      "bundleIdentifier": "tr.ailem.mobile",
+      "developerName": "Ailem",
+      "subtitle": "Aile iletişimi · test sürümü",
+      "localizedDescription": "Mevcut aileye özel mesajlaşma; sesli ve görüntülü arama, küçük ChatGPT penceresi ve güncelleme denemesi. Arama için sunucu güncellemesi gerekir.",
+      "iconURL": "https://ceydavatansever-sudo.github.io/Aile/ailem-icon.png",
+      "tintColor": "#167D67",
+      "category": "social",
+      "screenshots": [],
+      "versions": [
+        {
+          "version": "8.3.0",
+          "buildVersion": "3",
+          "date": "2026-12-19",
+          "localizedDescription": "Sesli ve görüntülü arama denemesi, küçük ChatGPT penceresi ve güncelleme kontrolü. Aramalar Worker 8.3 kurulumu gerektirir.",
+          "downloadURL": "https://github.com/ceydavatansever-sudo/Aile/releases/download/ailem-v8.3.0-pilot/Ailem_8_3_0_iOS_Pilot.ipa",
+          "size": 85163,
+          "minOSVersion": "15.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSFaceIDUsageDescription": "Kaydedilen aile şifresini korumak ve doldurabilmek için kimliğini doğrula.",
+          "NSMicrophoneUsageDescription": "Aile üyelerinle sesli ve görüntülü arama veya sesli mesaj için mikrofon kullanılır.",
+          "NSPhotoLibraryUsageDescription": "Aile sohbetinde paylaşacağınız fotoğrafı veya videoyu seçmek için.",
+          "NSCameraUsageDescription": "Aile üyelerinle görüntülü arama veya paylaşmak istediğin fotoğraf ve video için."
+        }
+      }
+    }
+  ],
+  "news": []
+}

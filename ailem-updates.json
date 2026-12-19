@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "webVersion": "8.3.0",
+  "packages": {
+    "android": {
+      "version": "8.3.0",
+      "url": "https://github.com/ceydavatansever-sudo/Aile/releases/download/ailem-v8.3.0-pilot/Ailem_8_3_0_Android_Pilot.apk",
+      "signing": "debug-pilot",
+      "size": 1179845,
+      "sha256": "4da177c82d55e53947d84641fe59847d2dacd290a54d0db361fb7dc5e1af32a7"
+    },
+    "ios": {
+      "version": "8.3.0",
+      "url": "https://github.com/ceydavatansever-sudo/Aile/releases/download/ailem-v8.3.0-pilot/Ailem_8_3_0_iOS_Pilot.ipa",
+      "signing": "altstore-resign",
+      "size": 85163,
+      "sha256": "4b1570c6d6b16bd8f1d0be06f7e20b675dc793711c779ea004fd7542fa12bf82"
+    },
+    "windows": {
+      "version": "8.3.0",
+      "url": "https://github.com/ceydavatansever-sudo/Aile/releases/download/ailem-v8.3.0-pilot/Ailem_8_3_0_Windows_Pilot.exe",
+      "signing": "unsigned-pilot",
+      "size": 52227770,
+      "sha256": "3ab191d2ef951b159109af3b609dd0fad7cc2b15c5881275646c318516ea390f"
+    }
+  },
+  "notes": "Sesli ve görüntülü arama denemesi, küçük ChatGPT penceresi ve güncelleme kontrolü. Aramalar Worker 8.3 kurulumu gerektirir."
+}
