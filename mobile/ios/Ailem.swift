@@ -4,13 +4,53 @@ import Security
 import LocalAuthentication
 
 private let host = "ceydavatansever-sudo.github.io"
-private let appPath = "/Aile/Ailem_8_1.html"
+private let appPath = "/Aile/Ailem_8_3.html"
 private let appURL = URL(string: "https://" + host + appPath)!
 private let maxExport = 16 * 1024 * 1024
 
 private func isTrustedPage(_ u: URL?) -> Bool {
     guard let u = u else { return false }
     return u.scheme == "https" && u.host?.lowercased() == host && (u.port == nil || u.port == 443) && u.user == nil && u.password == nil && u.path == appPath
+}
+private func isMiniURL(_ u: URL?) -> Bool {
+    guard let u=u else{return false}
+    return u.scheme=="https" && u.host?.lowercased()=="chatgpt.com" && (u.port==nil||u.port==443) &&
+       u.user==nil && u.password==nil && (u.path.isEmpty||u.path=="/") && u.fragment=="ailem-mini"
+}
+private func isChatURL(_ u: URL?) -> Bool {
+    guard let u=u else{return false}
+    return u.scheme=="https" && (u.port==nil||u.port==443) && u.user==nil && u.password==nil &&
+        ["chatgpt.com","auth.openai.com","auth0.openai.com"].contains(u.host?.lowercased() ?? "")
+}
+// A separate browsing view: no Ailem scripts, native credential access or export bridge.
+private final class ChatMiniController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+    private var mini:WKWebView!
+    override func viewDidLoad(){
+        super.viewDidLoad();view.backgroundColor = .systemBackground
+        let cfg=WKWebViewConfiguration()
+        cfg.websiteDataStore = .default()
+        cfg.preferences.javaScriptCanOpenWindowsAutomatically=false
+        mini=WKWebView(frame:.zero,configuration:cfg);mini.navigationDelegate=self;mini.uiDelegate=self
+        let close=UIButton(type:.system);close.setTitle("Kapat",for:.normal);close.addTarget(self,action:#selector(closeMini),for:.touchUpInside)
+        let browser=UIButton(type:.system);browser.setTitle("Tarayıcıda aç",for:.normal);browser.addTarget(self,action:#selector(openBrowser),for:.touchUpInside)
+        let title=UILabel();title.text="ChatGPT";title.font = .preferredFont(forTextStyle:.headline)
+        let bar=UIStackView(arrangedSubviews:[title,UIView(),browser,close]);bar.axis = .horizontal;bar.alignment = .center;bar.spacing=12
+        bar.translatesAutoresizingMaskIntoConstraints=false;mini.translatesAutoresizingMaskIntoConstraints=false
+        view.addSubview(bar);view.addSubview(mini)
+        NSLayoutConstraint.activate([bar.topAnchor.constraint(equalTo:view.safeAreaLayoutGuide.topAnchor,constant:6),bar.leadingAnchor.constraint(equalTo:view.safeAreaLayoutGuide.leadingAnchor,constant:12),bar.trailingAnchor.constraint(equalTo:view.safeAreaLayoutGuide.trailingAnchor,constant:-12),bar.heightAnchor.constraint(equalToConstant:44),
+           mini.topAnchor.constraint(equalTo:bar.bottomAnchor),mini.leadingAnchor.constraint(equalTo:view.safeAreaLayoutGuide.leadingAnchor),mini.trailingAnchor.constraint(equalTo:view.safeAreaLayoutGuide.trailingAnchor),mini.bottomAnchor.constraint(equalTo:view.safeAreaLayoutGuide.bottomAnchor)])
+        mini.load(URLRequest(url:URL(string:"https://chatgpt.com/")!))
+    }
+    @objc private func closeMini(){mini.stopLoading();dismiss(animated:true)}
+    @objc private func openBrowser(){UIApplication.shared.open(URL(string:"https://chatgpt.com/")!)}
+    func webView(_ webView: WKWebView,decidePolicyFor action: WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){
+        if action.targetFrame?.isMainFrame == false{decisionHandler(.allow);return}
+        let u=action.request.url
+        if isChatURL(u){if action.targetFrame==nil{webView.load(action.request);decisionHandler(.cancel)}else{decisionHandler(.allow)};return}
+        if action.navigationType == .linkActivated,let u=u,u.scheme=="https",u.user==nil,u.password==nil{UIApplication.shared.open(u)}
+        decisionHandler(.cancel)
+    }
+    func webView(_ webView:WKWebView,requestMediaCapturePermissionFor origin:WKSecurityOrigin,initiatedByFrame frame:WKFrameInfo,type:WKMediaCaptureType,decisionHandler:@escaping(WKPermissionDecision)->Void){decisionHandler(.deny)}
 }
 private final class WeakHandler: NSObject, WKScriptMessageHandler {
     weak var receiver: WKScriptMessageHandler?
@@ -31,6 +71,12 @@ final class AilemViewController: UIViewController, WKNavigationDelegate, WKUIDel
     private var web: WKWebView!
     private let errorOverlay = UIStackView()
     private var tempExport: URL?
+    private func openMini(){
+        guard presentedViewController==nil else{return}
+        let vc=ChatMiniController();vc.modalPresentationStyle = .pageSheet
+        if let sheet=vc.sheetPresentationController {sheet.detents=[.medium(),.large()];sheet.prefersGrabberVisible=true}
+        present(vc,animated:true)
+    }
     private var transferID: String?
     private var transfer = Data()
     private var transferLength = 0
@@ -41,7 +87,7 @@ final class AilemViewController: UIViewController, WKNavigationDelegate, WKUIDel
     private let passwordAccount = "family"
     private let findLogin = """
         if(window.top!==window||location.origin!=='https://ceydavatansever-sudo.github.io'||
-          location.pathname!=='/Aile/Ailem_8_1.html')return false;
+          location.pathname!=='/Aile/Ailem_8_3.html')return false;
         const p=document.querySelector('form.login input[autocomplete="current-password"][placeholder="Aile şifreni yaz"]');
         if(!p||!p.form||p.form.querySelector('h2')?.textContent!=='Aile şifresini gir')return false;
         """
@@ -176,6 +222,7 @@ final class AilemViewController: UIViewController, WKNavigationDelegate, WKUIDel
         cfg.allowsInlineMediaPlayback = true
         cfg.mediaTypesRequiringUserActionForPlayback = .all
         let content = cfg.userContentController
+        content.addUserScript(WKUserScript(source:"if(window.top===window&&location.origin==='https://ceydavatansever-sudo.github.io'&&location.pathname==='/Aile/Ailem_8_3.html')window.__ailemNative={platform:'ios',version:'8.3.0'};",injectionTime:.atDocumentStart,forMainFrameOnly:true))
         content.add(WeakHandler(self), name: "ailemSave")
         if let scriptURL = Bundle.main.url(forResource: "download", withExtension: "js"), let source = try? String(contentsOf: scriptURL, encoding: .utf8) {
             content.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -218,11 +265,11 @@ final class AilemViewController: UIViewController, WKNavigationDelegate, WKUIDel
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         let url = navigationAction.request.url
         if navigationAction.targetFrame == nil {
-            if isTrustedPage(url) {webView.load(navigationAction.request)} else if navigationAction.navigationType == .linkActivated {openExternal(url)}
+            if isTrustedPage(url) {webView.load(navigationAction.request)} else if isMiniURL(url) {openMini()} else if navigationAction.navigationType == .linkActivated {openExternal(url)}
             decisionHandler(.cancel);return
         }
         if navigationAction.targetFrame?.isMainFrame == true && isTrustedPage(url) {decisionHandler(.allow);return}
-        if navigationAction.targetFrame?.isMainFrame == true && navigationAction.navigationType == .linkActivated {openExternal(url)}
+        if navigationAction.targetFrame?.isMainFrame == true && navigationAction.navigationType == .linkActivated {if isMiniURL(url){openMini()}else{openExternal(url)}}
         decisionHandler(.cancel)
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
@@ -237,7 +284,7 @@ final class AilemViewController: UIViewController, WKNavigationDelegate, WKUIDel
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView){showError()}
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-        guard frame.isMainFrame, origin.protocol == "https", origin.host.lowercased() == host, origin.port == 0 || origin.port == 443, isTrustedPage(webView.url), type == .microphone else {decisionHandler(.deny);return}
+        guard frame.isMainFrame, origin.protocol == "https", origin.host.lowercased() == host, origin.port == 0 || origin.port == 443, isTrustedPage(webView.url), (type == .microphone || type == .camera || type == .cameraAndMicrophone) else {decisionHandler(.deny);return}
         decisionHandler(.prompt)
     }
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
