@@ -9,8 +9,8 @@
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>Ailem</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>8.2</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>8.2.1</string>
+  <key>CFBundleVersion</key><string>2</string>
   <key>MinimumOSVersion</key><string>15.0</string>
   <key>LSRequiresIPhoneOS</key><true/>
   <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
@@ -19,6 +19,7 @@
   <key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
   <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>AppIcon60x60</string></array></dict></dict>
   <key>CFBundleIcons~ipad</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>AppIcon76x76</string><string>AppIcon83.5x83.5</string><string>AppIcon60x60</string></array></dict></dict>
+  <key>NSFaceIDUsageDescription</key><string>Kaydedilen aile şifresini korumak ve doldurabilmek için kimliğini doğrula.</string>
   <key>NSMicrophoneUsageDescription</key><string>Ailem'de kendi seçtiğiniz sesli mesajları kaydetmek için mikrofon kullanılır.</string>
   <key>NSPhotoLibraryUsageDescription</key><string>Aile sohbetinde paylaşacağınız fotoğrafı veya videoyu seçmek için.</string>
   <key>NSCameraUsageDescription</key><string>Paylaşmak istediğiniz fotoğrafı veya videoyu çekmek için.</string>
