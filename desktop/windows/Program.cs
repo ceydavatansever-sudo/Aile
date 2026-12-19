@@ -48,6 +48,29 @@ internal sealed class MainWindow : Form
     private readonly Panel error = new() { Dock = DockStyle.Fill, BackColor = Color.FromArgb(244,247,246), Visible = false };
     private readonly Label status = new() { AutoSize=false, TextAlign=ContentAlignment.MiddleCenter, Dock=DockStyle.Top, Height=105, Font=new Font("Segoe UI",12) };
     private bool initializing;
+    private readonly ToolStripMenuItem forgetPasswords = new("Kaydedilen şifreleri unut") { Enabled = false };
+
+    // Give the existing dynamically rendered family-password form a stable
+    // identity for the built-in password manager. Do not read password values.
+    private const string LoginFormMetadata = """
+        (() => {
+          if (window.top !== window || location.origin !== "https://ceydavatansever-sudo.github.io" ||
+              location.pathname !== "/Aile/Ailem_8_1.html") return;
+          const annotate = () => {
+            const pw = document.querySelector('form.login input[autocomplete="current-password"][placeholder="Aile şifreni yaz"]');
+            if (!pw || !pw.form || pw.form.querySelector('h2')?.textContent !== 'Aile şifresini gir') return;
+            if (!pw.id) pw.id = "ailem-family-password";
+            if (!pw.name) pw.name = "family-password";
+            if (!pw.form.id) pw.form.id = "ailem-family-login";
+            if (!pw.form.name) pw.form.name = "ailem-family-login";
+            const label = pw.previousElementSibling;
+            if (label?.tagName === "LABEL" && !label.htmlFor) label.htmlFor = pw.id;
+          };
+          const observer = new MutationObserver(annotate);
+          observer.observe(document, { childList: true, subtree: true });
+          annotate();
+        })();
+        """;
 
     internal MainWindow()
     {
@@ -55,6 +78,13 @@ internal sealed class MainWindow : Form
         StartPosition=FormStartPosition.CenterScreen;
         try { Icon=System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!); } catch { }
         Controls.Add(web); Controls.Add(error);
+        var menu = new MenuStrip();
+        var passwords = new ToolStripMenuItem("Şifreler");
+        passwords.DropDownItems.Add(forgetPasswords);
+        forgetPasswords.Click += async (_,_) => await ForgetPasswords();
+        menu.Items.Add(passwords);
+        MainMenuStrip = menu;
+        Controls.Add(menu);
         var retry=new Button {Text="Tekrar dene", Width=150, Height=38, Anchor=AnchorStyles.Top};
         var runtime=new LinkLabel {Text="Microsoft WebView2 çalışma ortamı", AutoSize=true, Anchor=AnchorStyles.Top};
         retry.Click += async (_,_) => {if(web.CoreWebView2!=null) Navigate(); else await InitializeWeb();};
@@ -79,6 +109,20 @@ internal sealed class MainWindow : Form
         try {Process.Start(new ProcessStartInfo(u!.AbsoluteUri){UseShellExecute=true});}
         catch {MessageBox.Show("Bağlantı açılamadı.","Ailem");}
     }
+    private async Task ForgetPasswords()
+    {
+        if (web.CoreWebView2 == null || !forgetPasswords.Enabled) return;
+        if (MessageBox.Show(this, "Bu Windows kullanıcısının Ailem uygulamasına kaydettiği şifreler unutulacak. Mesajlar ve aile kasası silinmeyecek. Devam edilsin mi?",
+            "Ailem – Şifreler", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        forgetPasswords.Enabled = false;
+        try
+        {
+            await web.CoreWebView2.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.PasswordAutosave);
+            MessageBox.Show(this, "Kaydedilmiş şifreler unutuldu. Alanı yeniden açtığında şifreni elle gir.", "Ailem – Şifreler");
+        }
+        catch { MessageBox.Show(this, "Şifreler unutulamadı. Tekrar dene.", "Ailem – Şifreler"); }
+        finally { forgetPasswords.Enabled = true; }
+    }
     private async Task InitializeWeb()
     {
         if(initializing)return; initializing=true;
@@ -92,7 +136,10 @@ internal sealed class MainWindow : Form
             core.Settings.AreHostObjectsAllowed=false;
             core.Settings.IsWebMessageEnabled=false;
             core.Settings.IsGeneralAutofillEnabled=false;
-            core.Settings.IsPasswordAutosaveEnabled=false;
+            // Native WebView2 save/update prompt and password autofill; no app-owned password storage.
+            core.Settings.IsPasswordAutosaveEnabled=true;
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(LoginFormMetadata);
+            forgetPasswords.Enabled=true;
             core.NavigationStarting+=(_,e)=>{
                 if(Program.Trusted(e.Uri))return;
                 e.Cancel=true;
