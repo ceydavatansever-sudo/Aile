@@ -3,6 +3,7 @@ package tr.ailem.mobile;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.app.KeyguardManager;
 import android.content.Context;
 import android.security.keystore.KeyGenParameterSpec;
@@ -54,7 +55,7 @@ import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
     private static final String ORIGIN = "https://ceydavatansever-sudo.github.io";
-    private static final String APP_PATH = "/Aile/Ailem_8_1.html";
+    private static final String APP_PATH = "/Aile/Ailem_8_3.html";
     private static final String PAGE = ORIGIN + APP_PATH;
     private static final int PICK = 10, MIC = 11, SAVE = 12, MAX = 16 * 1024 * 1024;
     private WebView web;
@@ -76,7 +77,7 @@ public final class MainActivity extends Activity {
     // target is the original family login form, not recovery or invitation fields.
     private static final String FIND_LOGIN = """
         if(window.top!==window||location.origin!=='https://ceydavatansever-sudo.github.io'||
-          location.pathname!=='/Aile/Ailem_8_1.html')return false;
+          location.pathname!=='/Aile/Ailem_8_3.html')return false;
         const p=document.querySelector('form.login input[autocomplete="current-password"][placeholder="Aile şifreni yaz"]');
         if(!p||!p.form||p.form.querySelector('h2')?.textContent!=='Aile şifresini gir')return false;
         """;
@@ -186,6 +187,52 @@ public final class MainActivity extends Activity {
             "ceydavatansever-sudo.github.io".equalsIgnoreCase(u.getHost()) &&
             (u.getPort() == -1 || u.getPort() == 443) && u.getUserInfo() == null;
     }
+    private static final String NATIVE_VERSION="(()=>{if(window.top===window&&location.origin==='https://ceydavatansever-sudo.github.io'&&location.pathname==='/Aile/Ailem_8_3.html')window.__ailemNative={platform:'android',version:'8.3.0'};})()";
+    private Dialog chatDialog;
+    private static boolean miniUrl(Uri u){return u!=null&&"https".equals(u.getScheme())&&"chatgpt.com".equalsIgnoreCase(u.getHost())&&(u.getPort()==-1||u.getPort()==443)&&u.getUserInfo()==null&&"/".equals(u.getPath())&&"ailem-mini".equals(u.getFragment());}
+    private static boolean chatUrl(Uri u){
+        if(u==null||!"https".equals(u.getScheme())||u.getUserInfo()!=null||(u.getPort()!=-1&&u.getPort()!=443))return false;
+        String h=u.getHost();return "chatgpt.com".equalsIgnoreCase(h)||"auth.openai.com".equalsIgnoreCase(h)||"auth0.openai.com".equalsIgnoreCase(h);
+    }
+    private void openMini(){
+        if(isFinishing()||chatDialog!=null)return;
+        Dialog dialog=new Dialog(this);chatDialog=dialog;
+        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setBackgroundColor(Color.WHITE);
+        LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        Button browser=new Button(this);browser.setText("Tarayıcıda aç");browser.setAllCaps(false);browser.setOnClickListener(v->openExternal(Uri.parse("https://chatgpt.com/")));
+        Button close=new Button(this);close.setText("Kapat");close.setAllCaps(false);close.setOnClickListener(v->dialog.dismiss());
+        bar.addView(browser,new LinearLayout.LayoutParams(-2,-2));bar.addView(close,new LinearLayout.LayoutParams(-2,-2));box.addView(bar,new LinearLayout.LayoutParams(-1,-2));
+        WebView mini=new WebView(this);box.addView(mini,new LinearLayout.LayoutParams(-1,0,1));
+        WebSettings settings=mini.getSettings();settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);settings.setSafeBrowsingEnabled(true);settings.setSupportMultipleWindows(false);
+        mini.setWebViewClient(new WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){
+                if(!r.isForMainFrame()||chatUrl(r.getUrl()))return false;
+                if(r.hasGesture())openExternal(r.getUrl());return true;
+            }
+            @Override public void onReceivedSslError(WebView w,SslErrorHandler h,SslError e){h.cancel();}
+        });
+        mini.setWebChromeClient(new WebChromeClient(){@Override public void onPermissionRequest(PermissionRequest r){r.deny();}});
+        mini.setDownloadListener((url,ua,disposition,mime,length)->{});
+        dialog.setContentView(box);dialog.setOnDismissListener(d->{chatDialog=null;mini.stopLoading();mini.destroy();});
+        dialog.show();if(dialog.getWindow()!=null){
+            android.util.DisplayMetrics dm=getResources().getDisplayMetrics();
+            dialog.getWindow().setLayout(Math.min((int)(dm.widthPixels*.94), (int)(520*dm.density)),(int)(dm.heightPixels*.80));
+        }
+        mini.loadUrl("https://chatgpt.com/");
+    }
+    private String[] neededCapturePermissions(PermissionRequest request){
+        java.util.ArrayList<String> out=new java.util.ArrayList<>();
+        for(String resource:request.getResources()){
+            String permission;
+            if(PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource))permission=Manifest.permission.RECORD_AUDIO;
+            else if(PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource))permission=Manifest.permission.CAMERA;
+            else return null;
+            if(checkSelfPermission(permission)!=PackageManager.PERMISSION_GRANTED&&!out.contains(permission))out.add(permission);
+        }
+        return out.toArray(new String[0]);
+    }
     static boolean trustedPage(Uri u) { return trustedOrigin(u) && APP_PATH.equals(u.getPath()); }
     private static Uri parse(String url) { return url == null ? null : Uri.parse(url); }
     private void toast(String t) { Toast.makeText(this,t,Toast.LENGTH_LONG).show(); }
@@ -246,14 +293,16 @@ public final class MainActivity extends Activity {
                 useEarlyScript=true;
             }
         }
+        if(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+            WebViewCompat.addDocumentStartJavaScript(web,NATIVE_VERSION,Collections.singleton(ORIGIN));
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){
                 if(!request.isForMainFrame()) return true;
                 Uri uri=request.getUrl();if(trustedPage(uri))return false;
-                if(request.hasGesture()) openExternal(uri);return true;
+                if(request.hasGesture()){if(miniUrl(uri))openMini();else openExternal(uri);}return true;
             }
             @Override public void onPageFinished(WebView view,String url){
-                if(trustedPage(parse(url))&&downloadScript!=null&&!useEarlyScript)view.evaluateJavascript(downloadScript,null);
+                if(trustedPage(parse(url))){view.evaluateJavascript(NATIVE_VERSION,null);if(downloadScript!=null&&!useEarlyScript)view.evaluateJavascript(downloadScript,null);}
             }
             @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError err){
                 if(request.isForMainFrame())errorView.setVisibility(View.VISIBLE);
@@ -268,10 +317,11 @@ public final class MainActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient(){
             @Override public void onPermissionRequest(PermissionRequest r){
                 runOnUiThread(()->{
-                    if(!trustedOrigin(r.getOrigin()) || !trustedPage(parse(web.getUrl())) || r.getResources().length!=1 || !PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r.getResources()[0])){r.deny();return;}
-                    if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){r.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});return;}
+                    if(!trustedOrigin(r.getOrigin())||!trustedPage(parse(web.getUrl()))||r.getResources().length==0){r.deny();return;}
+                    String[] permissions=neededCapturePermissions(r);if(permissions==null){r.deny();return;}
+                    if(permissions.length==0){r.grant(r.getResources());return;}
                     if(microphone!=null){r.deny();return;}
-                    microphone=r;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC);
+                    microphone=r;requestPermissions(permissions,MIC);
                 });
             }
             @Override public void onPermissionRequestCanceled(PermissionRequest r){if(microphone==r) microphone=null;}
@@ -286,7 +336,7 @@ public final class MainActivity extends Activity {
                 WebView popup=new WebView(MainActivity.this);
                 popup.getSettings().setJavaScriptEnabled(false);
                 WebViewClient client=new WebViewClient(){
-                    @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){if(r.isForMainFrame())openExternal(r.getUrl());w.destroy();return true;}
+                    @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){if(r.isForMainFrame()){if(miniUrl(r.getUrl()))openMini();else openExternal(r.getUrl());}w.destroy();return true;}
                 };
                 popup.setWebViewClient(client);((WebView.WebViewTransport)msg.obj).setWebView(popup);msg.sendToTarget();return true;
             }
@@ -330,7 +380,7 @@ public final class MainActivity extends Activity {
     private void clearTransfer(){transfer=null;transferId=null;totalEncoded=0;receivedEncoded=0;}
     @Override public void onRequestPermissionsResult(int code,String[] perm,int[] grants){
         super.onRequestPermissionsResult(code,perm,grants);
-        if(code==MIC&&microphone!=null){PermissionRequest r=microphone;microphone=null;if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED&&trustedPage(parse(web.getUrl())))r.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else r.deny();}
+        if(code==MIC&&microphone!=null){PermissionRequest r=microphone;microphone=null;String[] needed=neededCapturePermissions(r);if(needed!=null&&needed.length==0&&trustedOrigin(r.getOrigin())&&trustedPage(parse(web.getUrl())))r.grant(r.getResources());else r.deny();}
     }
     @Override public void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
@@ -341,5 +391,5 @@ public final class MainActivity extends Activity {
         }else if(bytes!=null)java.util.Arrays.fill(bytes,(byte)0);}
     }
     @Override public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}
-    @Override public void onDestroy(){if(chooser!=null)chooser.onReceiveValue(null);if(microphone!=null)microphone.deny();clearTransfer();if(exportBytes!=null)java.util.Arrays.fill(exportBytes,(byte)0);pendingPassword=null;pendingFill=false;if(web!=null)web.destroy();super.onDestroy();}
+    @Override public void onDestroy(){if(chooser!=null)chooser.onReceiveValue(null);if(microphone!=null)microphone.deny();clearTransfer();if(exportBytes!=null)java.util.Arrays.fill(exportBytes,(byte)0);pendingPassword=null;pendingFill=false;if(chatDialog!=null)chatDialog.dismiss();if(web!=null)web.destroy();super.onDestroy();}
 }
