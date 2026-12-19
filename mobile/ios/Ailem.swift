@@ -1,5 +1,7 @@
 import UIKit
 import WebKit
+import Security
+import LocalAuthentication
 
 private let host = "ceydavatansever-sudo.github.io"
 private let appPath = "/Aile/Ailem_8_1.html"
@@ -34,6 +36,137 @@ final class AilemViewController: UIViewController, WKNavigationDelegate, WKUIDel
     private var transferLength = 0
     private var transferReceived = 0
     private var exportName = ""
+    private var passwordBusy = false
+    private let passwordService = "tr.ailem.mobile.family-password.v1"
+    private let passwordAccount = "family"
+    private let findLogin = """
+        if(window.top!==window||location.origin!=='https://ceydavatansever-sudo.github.io'||
+          location.pathname!=='/Aile/Ailem_8_1.html')return false;
+        const p=document.querySelector('form.login input[autocomplete="current-password"][placeholder="Aile şifreni yaz"]');
+        if(!p||!p.form||p.form.querySelector('h2')?.textContent!=='Aile şifresini gir')return false;
+        """
+    private func loginCheck(_ action: String) -> String { "(()=>{" + findLogin + action + "})()" }
+    private func requireLogin(_ action: @escaping () -> Void) {
+        guard isTrustedPage(web.url) else {notify("Önce aile giriş ekranını aç.");return}
+        web.evaluateJavaScript(loginCheck("return true;")) { [weak self] result,error in
+            guard let self = self else {return}
+            if error == nil, result as? Bool == true, isTrustedPage(self.web.url) {action()}
+            else {self.notify("Önce aile şifresi ekranını aç.")}
+        }
+    }
+    private func fillPassword(_ value: String) {
+        guard isTrustedPage(web.url), let encoded = try? JSONSerialization.data(withJSONObject:[value]),
+              let json = String(data:encoded,encoding:.utf8) else {return}
+        web.evaluateJavaScript(loginCheck("p.value=(" + json + ")[0];p.dispatchEvent(new Event('input',{bubbles:true}));return true;")) { [weak self] result,error in
+            if error != nil || result as? Bool != true {self?.notify("Aile giriş ekranını açıp tekrar dene.")}
+        }
+    }
+    private func passwordQuery() -> [String:Any] {
+        [kSecClass as String:kSecClassGenericPassword,
+         kSecAttrService as String:passwordService,
+         kSecAttrAccount as String:passwordAccount,
+         kSecAttrSynchronizable as String:false]
+    }
+    @objc private func passwordMenu(_ sender: UIButton) {
+        guard !passwordBusy,presentedViewController == nil else {return}
+        let menu=UIAlertController(title:"Şifreler",message:nil,preferredStyle:.actionSheet)
+        menu.addAction(UIAlertAction(title:"Kayıtlı şifreyi doldur",style:.default){[weak self] _ in
+            self?.requireLogin{[weak self] in self?.loadPassword()}
+        })
+        menu.addAction(UIAlertAction(title:"Şifreyi kaydet ve doldur",style:.default){[weak self] _ in
+            self?.requireLogin{[weak self] in self?.askPassword()}
+        })
+        menu.addAction(UIAlertAction(title:"Kaydedilen şifreyi unut",style:.destructive){[weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.4){[weak self] in self?.confirmForgetPassword()}
+        })
+        menu.addAction(UIAlertAction(title:"Kapat",style:.cancel))
+        menu.popoverPresentationController?.sourceView=sender
+        menu.popoverPresentationController?.sourceRect=sender.bounds
+        present(menu,animated:true)
+    }
+    private func askPassword() {
+        guard presentedViewController == nil,!passwordBusy else {return}
+        let dialog=UIAlertController(title:"Bu cihazda şifreyi hatırla",
+            message:"Yalnızca kendi cihazında kaydet. Şifre, bu cihazın kilidiyle korunur; iCloud’a gönderilmez.",preferredStyle:.alert)
+        dialog.addTextField {field in
+            field.placeholder="Ortak aile şifresi"
+            field.isSecureTextEntry=true
+            field.autocorrectionType = .no
+            field.autocapitalizationType = .none
+            field.textContentType = .password
+        }
+        dialog.addAction(UIAlertAction(title:"İptal",style:.cancel))
+        dialog.addAction(UIAlertAction(title:"Kaydet ve doldur",style:.default){[weak self,weak dialog] _ in
+            guard let self=self,let field=dialog?.textFields?.first,let value=field.text,
+                  !value.isEmpty,value.utf16.count<=128 else {self?.notify("Geçerli bir aile şifresi yaz.");return}
+            field.text=nil
+            self.savePassword(value)
+        })
+        present(dialog,animated:true)
+    }
+    private func savePassword(_ value: String) {
+        guard !passwordBusy,isTrustedPage(web.url) else {return}
+        let context=LAContext()
+        var authError: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication,error:&authError),
+              let control=SecAccessControlCreateWithFlags(nil,kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,.userPresence,nil) else {
+            notify("Önce cihazına ekran kilidi ekle.");return
+        }
+        passwordBusy=true
+        let base=passwordQuery()
+        context.evaluatePolicy(.deviceOwnerAuthentication,localizedReason:"Ailem şifresini bu cihazda güvenle kaydet.") { [weak self] success,_ in
+            var status: OSStatus = errSecAuthFailed
+            if success {
+                var query=base
+                query[kSecUseAuthenticationContext as String]=context
+                let data=Data(value.utf8)
+                status=SecItemUpdate(query as CFDictionary,[kSecValueData as String:data] as CFDictionary)
+                if status==errSecItemNotFound {
+                    var add=base
+                    add[kSecUseAuthenticationContext as String]=context
+                    add[kSecAttrAccessControl as String]=control
+                    add[kSecValueData as String]=data
+                    status=SecItemAdd(add as CFDictionary,nil)
+                }
+            }
+            DispatchQueue.main.async {
+                guard let self=self else {return};self.passwordBusy=false
+                if status==errSecSuccess {self.fillPassword(value);self.notify("Şifre bu cihazda kaydedildi.")}
+                else if success {self.notify("Şifre kaydedilemedi. Cihaz kilidini kontrol et.")}
+            }
+        }
+    }
+    private func loadPassword() {
+        guard !passwordBusy,isTrustedPage(web.url) else {return}
+        passwordBusy=true
+        var query=passwordQuery()
+        query[kSecReturnData as String]=true
+        query[kSecMatchLimit as String]=kSecMatchLimitOne
+        query[kSecUseOperationPrompt as String]="Kayıtlı Ailem şifresini doldurmak için cihaz kilidini doğrula."
+        query[kSecUseAuthenticationContext as String]=LAContext()
+        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+            var item: CFTypeRef?
+            let status=SecItemCopyMatching(query as CFDictionary,&item)
+            let value=(item as? Data).flatMap{String(data:$0,encoding:.utf8)}
+            DispatchQueue.main.async {
+                guard let self=self else {return};self.passwordBusy=false
+                if status==errSecSuccess,let value=value {self.fillPassword(value)}
+                else if status==errSecItemNotFound {self.notify("Henüz şifre kaydedilmedi.")}
+                else if status != errSecUserCanceled {self.notify("Şifre doldurulamadı. Cihaz kilidini kontrol et.")}
+            }
+        }
+    }
+    private func confirmForgetPassword() {
+        guard !passwordBusy,presentedViewController == nil else {return}
+        let dialog=UIAlertController(title:"Şifre unutulsun mu?",message:"Yalnızca kayıtlı şifre silinir. Aile kasası ve mesajlar silinmez.",preferredStyle:.alert)
+        dialog.addAction(UIAlertAction(title:"İptal",style:.cancel))
+        dialog.addAction(UIAlertAction(title:"Unut",style:.destructive){[weak self] _ in
+            guard let self=self else {return}
+            let status=SecItemDelete(self.passwordQuery() as CFDictionary)
+            self.notify(status==errSecSuccess || status==errSecItemNotFound ? "Kaydedilen şifre unutuldu." : "Şifre silinemedi. Tekrar dene.")
+        })
+        present(dialog,animated:true)
+    }
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = UIColor.systemBackground
@@ -51,10 +184,19 @@ final class AilemViewController: UIViewController, WKNavigationDelegate, WKUIDel
         web.navigationDelegate = self;web.uiDelegate = self;web.allowsBackForwardNavigationGestures = true
         web.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(web)
+        let passwords=UIButton(type:.system)
+        passwords.setTitle("Şifreler",for:.normal)
+        passwords.titleLabel?.font = .preferredFont(forTextStyle:.body)
+        passwords.addTarget(self,action:#selector(passwordMenu(_:)),for:.touchUpInside)
+        passwords.translatesAutoresizingMaskIntoConstraints=false
+        view.addSubview(passwords)
         NSLayoutConstraint.activate([
+            passwords.topAnchor.constraint(equalTo:view.safeAreaLayoutGuide.topAnchor),
+            passwords.trailingAnchor.constraint(equalTo:view.safeAreaLayoutGuide.trailingAnchor,constant:-16),
+            passwords.heightAnchor.constraint(equalToConstant:44),
             web.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             web.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-            web.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            web.topAnchor.constraint(equalTo: passwords.bottomAnchor),
             web.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
         ])
         errorOverlay.axis = .vertical;errorOverlay.alignment = .center;errorOverlay.spacing = 16;errorOverlay.translatesAutoresizingMaskIntoConstraints = false
