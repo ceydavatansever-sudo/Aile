@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "webVersion": "8.4.1",
+  "webVersion": "8.4.2",
   "packages": {
     "android": {
       "version": "8.4.0",
@@ -24,5 +24,5 @@
       "sha256": "3ab191d2ef951b159109af3b609dd0fad7cc2b15c5881275646c318516ea390f"
     }
   },
-  "notes": "Ailem 8.4.1 web: ana panelde kamera ve mikrofon izinleri, ayrı/birleşik yerel izin testi ve arama hatasında izinlere geçiş. Mevcut Android 8.4.0, iOS/Windows 8.3.0 paketleriyle uyumlu; yeniden kurulum gerekmez."
+  "notes": "Ailem 8.4.2 web güncellemesi: kamera ve mikrofon izinleri; web sürümü ile cihaz paketinin güncelleme kontrolü ayrı gösterilir. Web arayüzünü yenileme düğmesi eklendi. Mevcut Android 8.4.0, iOS/Windows 8.3.0 paketleri geçerli."
 }
