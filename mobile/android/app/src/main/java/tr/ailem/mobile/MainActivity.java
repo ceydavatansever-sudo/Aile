@@ -187,7 +187,7 @@ public final class MainActivity extends Activity {
             "ceydavatansever-sudo.github.io".equalsIgnoreCase(u.getHost()) &&
             (u.getPort() == -1 || u.getPort() == 443) && u.getUserInfo() == null;
     }
-    private static final String NATIVE_VERSION="(()=>{if(window.top===window&&location.origin==='https://ceydavatansever-sudo.github.io'&&location.pathname==='/Aile/Ailem_8_3.html')window.__ailemNative={platform:'android',version:'8.4.0'};})()";
+    private static final String NATIVE_VERSION="(()=>{if(window.top===window&&location.origin==='https://ceydavatansever-sudo.github.io'&&location.pathname==='/Aile/Ailem_8_3.html')window.__ailemNative={platform:'android',version:'8.4.3'};})()";
     private Dialog chatDialog;
     private static boolean miniUrl(Uri u){return u!=null&&"https".equals(u.getScheme())&&"chatgpt.com".equalsIgnoreCase(u.getHost())&&(u.getPort()==-1||u.getPort()==443)&&u.getUserInfo()==null&&"/".equals(u.getPath())&&"ailem-mini".equals(u.getFragment());}
     private static boolean chatUrl(Uri u){
@@ -222,6 +222,114 @@ public final class MainActivity extends Activity {
         }
         mini.loadUrl("https://chatgpt.com/");
     }
+    // Native permission tools are only available through the visible toolbar.
+    // No audio samples are stored, transmitted, or returned to the web page.
+    private static final int NATIVE_MIC = 14;
+    private boolean webCapturePrompt=false,nativeCapturePrompt=false,audioTestBusy=false;
+    private PermissionRequest captureAwaitingResume;
+    private volatile boolean foreground=false;
+    @Override protected void onResume(){
+        super.onResume();foreground=true;
+        PermissionRequest r=captureAwaitingResume;captureAwaitingResume=null;
+        if(r!=null)finishCapturePermission(r);
+    }
+    @Override protected void onPause(){foreground=false;super.onPause();}
+    private boolean hasMic(){return checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;}
+    private boolean hasAudioSettings(){return checkSelfPermission(Manifest.permission.MODIFY_AUDIO_SETTINGS)==PackageManager.PERMISSION_GRANTED;}
+    private void openAudioPermissionMenu(){
+        if(isFinishing()||isDestroyed())return;
+        String state="Mikrofon: "+(hasMic()?"Android izni açık":"Android izni gerekli")+
+            "\nSesli görüşme ayarı: "+(hasAudioSettings()?"Hazır":"Eksik")+
+            "\n\nMikrofon testi cihaz üzerinde kısa süre çalışır. Ses saklanmaz veya gönderilmez.";
+        new AlertDialog.Builder(this).setTitle("Mikrofon ve arama izinleri").setMessage(state)
+            .setPositiveButton(hasMic()?"Mikrofonu test et":"Mikrofon izni iste",(dialog,which)->{
+                if(hasMic())requestNativeAudioTest();else askNativeMicrophone();
+            })
+            .setNeutralButton("Uygulama izinleri",(dialog,which)->{
+                // Only this deliberate user action opens the OS app-info page.
+                try{startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));}
+                catch(ActivityNotFoundException e){toast("Uygulama izinleri ekranı açılamadı.");}
+            })
+            .setNegativeButton("Kapat",null).show();
+    }
+    private void askNativeMicrophone(){
+        if(hasMic()){openAudioPermissionMenu();return;}
+        if(webCapturePrompt||nativeCapturePrompt||audioTestBusy){toast("Önce mevcut izin işlemini tamamla.");return;}
+        nativeCapturePrompt=true;
+        try{requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},NATIVE_MIC);}
+        catch(Exception e){nativeCapturePrompt=false;toast("Android izin penceresi açılamadı.");}
+    }
+    private void requestNativeAudioTest(){
+        if(!hasMic()){askNativeMicrophone();return;}
+        if(audioTestBusy||webCapturePrompt||nativeCapturePrompt||!foreground){toast("Önce devam eden izin işlemini tamamla.");return;}
+        if(!onAilemPage()){toast("Önce Ailem sayfasını aç.");return;}
+        // Do not open a competing capture while the web app is using the microphone.
+        web.evaluateJavascript("(()=>{try{return !callState&&!recording&&!mediaPermissionProbe}catch(e){return false}})()",value->{
+            if(!"true".equals(value)||!onAilemPage()||!foreground||isFinishing()||audioTestBusy||webCapturePrompt||nativeCapturePrompt){
+                toast("Önce aramayı, ses kaydını veya izin testini bitir.");return;
+            }
+            audioTestBusy=true;toast("Android mikrofonu test ediliyor…");
+            new Thread(()->{
+                String result=testAudioInput();
+                runOnUiThread(()->{
+                    audioTestBusy=false;
+                    if(!foreground||isFinishing()||isDestroyed())return;
+                    new AlertDialog.Builder(this).setTitle("Android mikrofon testi").setMessage(result)
+                       .setPositiveButton("Tamam",null).show();
+                });
+            },"ailem-mic-check").start();
+        });
+    }
+    private String testAudioInput(){
+        android.media.AudioRecord record=null;
+        short[] buffer=new short[320];
+        try{
+            if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED||!foreground)return "Mikrofon izni veya uygulama erişimi yok.";
+            int rate=16000;
+            int min=android.media.AudioRecord.getMinBufferSize(rate,android.media.AudioFormat.CHANNEL_IN_MONO,android.media.AudioFormat.ENCODING_PCM_16BIT);
+            if(min<=0){rate=48000;min=android.media.AudioRecord.getMinBufferSize(rate,android.media.AudioFormat.CHANNEL_IN_MONO,android.media.AudioFormat.ENCODING_PCM_16BIT);}
+            if(min<=0)return "Android bir mikrofon ses biçimi seçemedi.";
+            record=new android.media.AudioRecord.Builder()
+                .setAudioSource(android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                .setAudioFormat(new android.media.AudioFormat.Builder().setSampleRate(rate).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setChannelMask(android.media.AudioFormat.CHANNEL_IN_MONO).build())
+                .setBufferSizeInBytes(Math.max(min,rate/5)).build();
+            if(record.getState()!=android.media.AudioRecord.STATE_INITIALIZED)return "Android görüşme mikrofonunu başlatamadı.";
+            if(!foreground)return "Test iptal edildi.";
+            record.startRecording();
+            if(record.getRecordingState()!=android.media.AudioRecord.RECORDSTATE_RECORDING)return "Android mikrofon kaydını başlatamadı.";
+            long until=android.os.SystemClock.elapsedRealtime()+900L;
+            while(foreground&&android.os.SystemClock.elapsedRealtime()<until){
+                int n=record.read(buffer,0,buffer.length,android.media.AudioRecord.READ_NON_BLOCKING);
+                if(n>0)return "Android mikrofon erişimi başarılı. Şimdi Ailem ana panelinde İzinler → Mikrofon izni iste / test et ve aramayı dene.";
+                if(n<0)return "Android mikrofonundan veri alınamadı (kod "+n+").";
+                android.os.SystemClock.sleep(35);
+            }
+            return foreground?"Android mikrofonu açıldı ancak ses verisi alınamadı.":"Test iptal edildi.";
+        }catch(SecurityException e){return "Android mikrofon erişimini reddetti. İzin durumunu kontrol et.";}
+        catch(Exception e){return "Android görüşme mikrofonunu açamadı ("+e.getClass().getSimpleName()+").";}
+        finally{
+            if(record!=null){try{if(record.getRecordingState()==android.media.AudioRecord.RECORDSTATE_RECORDING)record.stop();}catch(Exception ignored){}try{record.release();}catch(Exception ignored){}}
+            java.util.Arrays.fill(buffer,(short)0);
+        }
+    }
+    private String[] safeCaptureResources(PermissionRequest r){
+        if(r==null||!trustedOrigin(r.getOrigin())||!onAilemPage()||!foreground||isFinishing())return null;
+        java.util.ArrayList<String> granted=new java.util.ArrayList<>();
+        for(String resource:r.getResources()){
+            if(!PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)&&!PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource))return null;
+            if(!granted.contains(resource))granted.add(resource);
+        }
+        return granted.isEmpty()?null:granted.toArray(new String[0]);
+    }
+    private void finishCapturePermission(PermissionRequest r){
+        if(r==null)return;
+        try{
+            String[] resources=safeCaptureResources(r),needed=resources==null?null:neededCapturePermissions(r);
+            if(resources!=null&&needed!=null&&needed.length==0)r.grant(resources);
+            else r.deny();
+        }catch(IllegalStateException ignored){}
+    }
+
     private String[] neededCapturePermissions(PermissionRequest request){
         java.util.ArrayList<String> out=new java.util.ArrayList<>();
         for(String resource:request.getResources()){
@@ -253,6 +361,8 @@ public final class MainActivity extends Activity {
         LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
         LinearLayout toolbar=new LinearLayout(this);toolbar.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
         Button passwords=new Button(this);passwords.setText("Şifreler");passwords.setAllCaps(false);passwords.setOnClickListener(v->passwordMenu());
+        Button micButton=new Button(this);micButton.setText("Mikrofon");micButton.setAllCaps(false);micButton.setOnClickListener(v->openAudioPermissionMenu());
+        toolbar.addView(micButton,new LinearLayout.LayoutParams(-2,-2));
         toolbar.addView(passwords,new LinearLayout.LayoutParams(-2,-2));
         content.addView(toolbar,new LinearLayout.LayoutParams(-1,-2));
         FrameLayout pane=new FrameLayout(this);content.addView(pane,new LinearLayout.LayoutParams(-1,0,1));
@@ -264,7 +374,7 @@ public final class MainActivity extends Activity {
         errorView.setBackgroundColor(Color.rgb(244,247,246));errorView.setVisibility(View.GONE);
         TextView title = new TextView(this);title.setText("Ailem'e bağlanılamadı");title.setTextSize(22);title.setTextColor(Color.rgb(20,55,47));
         TextView desc = new TextView(this);desc.setText("İnternet bağlantını kontrol edip tekrar dene.");desc.setPadding(0,16,0,16);desc.setGravity(Gravity.CENTER);
-        Button retry = new Button(this);retry.setText("Tekrar dene");retry.setOnClickListener(v -> {errorView.setVisibility(View.GONE);web.loadUrl(PAGE);});
+        Button retry = new Button(this);retry.setText("Tekrar dene");retry.setOnClickListener(v -> {errorView.setVisibility(View.GONE);web.loadUrl(PAGE+"?_ailem_refresh="+System.currentTimeMillis());});
         errorView.addView(title);errorView.addView(desc);errorView.addView(retry);
         pane.addView(errorView,new FrameLayout.LayoutParams(-1,-1));
         setContentView(root);
@@ -301,6 +411,10 @@ public final class MainActivity extends Activity {
                 Uri uri=request.getUrl();if(trustedPage(uri))return false;
                 if(request.hasGesture()){if(miniUrl(uri))openMini();else openExternal(uri);}return true;
             }
+            @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap favicon){
+                if(microphone!=null){try{microphone.deny();}catch(IllegalStateException ignored){}microphone=null;}
+                if(captureAwaitingResume!=null){try{captureAwaitingResume.deny();}catch(IllegalStateException ignored){}captureAwaitingResume=null;}
+            }
             @Override public void onPageFinished(WebView view,String url){
                 if(trustedPage(parse(url))){view.evaluateJavascript(NATIVE_VERSION,null);if(downloadScript!=null&&!useEarlyScript)view.evaluateJavascript(downloadScript,null);}
             }
@@ -317,14 +431,17 @@ public final class MainActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient(){
             @Override public void onPermissionRequest(PermissionRequest r){
                 runOnUiThread(()->{
-                    if(!trustedOrigin(r.getOrigin())||!trustedPage(parse(web.getUrl()))||r.getResources().length==0){r.deny();return;}
-                    String[] permissions=neededCapturePermissions(r);if(permissions==null){r.deny();return;}
-                    if(permissions.length==0){r.grant(r.getResources());return;}
-                    if(microphone!=null){r.deny();return;}
-                    microphone=r;requestPermissions(permissions,MIC);
+                    if(safeCaptureResources(r)==null||audioTestBusy||nativeCapturePrompt){r.deny();return;}
+                    String[] permissions=neededCapturePermissions(r);
+                    if(permissions==null){r.deny();return;}
+                    if(permissions.length==0){finishCapturePermission(r);return;}
+                    if(webCapturePrompt||captureAwaitingResume!=null){r.deny();return;}
+                    microphone=r;webCapturePrompt=true;
+                    try{requestPermissions(permissions,MIC);}
+                    catch(Exception e){microphone=null;webCapturePrompt=false;r.deny();toast("Android izin isteği açılamadı.");}
                 });
             }
-            @Override public void onPermissionRequestCanceled(PermissionRequest r){if(microphone==r) microphone=null;}
+            @Override public void onPermissionRequestCanceled(PermissionRequest r){if(microphone==r)microphone=null;if(captureAwaitingResume==r)captureAwaitingResume=null;}
             @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> cb,FileChooserParams params){
                 if(!trustedPage(parse(view.getUrl())))return false;
                 if(chooser!=null)chooser.onReceiveValue(null);chooser=cb;
@@ -341,7 +458,7 @@ public final class MainActivity extends Activity {
                 popup.setWebViewClient(client);((WebView.WebViewTransport)msg.obj).setWebView(popup);msg.sendToTarget();return true;
             }
         });
-        web.loadUrl(PAGE);
+        web.loadUrl(PAGE+"?_ailem_refresh="+System.currentTimeMillis());
     }
     private void openExternal(Uri u){
         if(u==null || !"https".equals(u.getScheme()) || u.getHost()==null || u.getUserInfo()!=null)return;
@@ -380,7 +497,13 @@ public final class MainActivity extends Activity {
     private void clearTransfer(){transfer=null;transferId=null;totalEncoded=0;receivedEncoded=0;}
     @Override public void onRequestPermissionsResult(int code,String[] perm,int[] grants){
         super.onRequestPermissionsResult(code,perm,grants);
-        if(code==MIC&&microphone!=null){PermissionRequest r=microphone;microphone=null;String[] needed=neededCapturePermissions(r);if(needed!=null&&needed.length==0&&trustedOrigin(r.getOrigin())&&trustedPage(parse(web.getUrl())))r.grant(r.getResources());else r.deny();}
+        if(code==MIC){PermissionRequest r=microphone;microphone=null;webCapturePrompt=false;if(r!=null){
+            // Android may still be resuming after its permission dialog. Recheck the
+            // trusted origin and permission on the UI queue, never grant unknown resources.
+            if(foreground)finishCapturePermission(r);else captureAwaitingResume=r;
+        }}
+        if(code==NATIVE_MIC){nativeCapturePrompt=false;if(hasMic())toast("Android mikrofon izni verildi. Mikrofon düğmesinden test et.");
+            else toast("Android mikrofon iznini vermedi. Mikrofon → Uygulama izinleri bölümünden kontrol et.");}
     }
     @Override public void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
@@ -391,5 +514,5 @@ public final class MainActivity extends Activity {
         }else if(bytes!=null)java.util.Arrays.fill(bytes,(byte)0);}
     }
     @Override public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}
-    @Override public void onDestroy(){if(chooser!=null)chooser.onReceiveValue(null);if(microphone!=null)microphone.deny();clearTransfer();if(exportBytes!=null)java.util.Arrays.fill(exportBytes,(byte)0);pendingPassword=null;pendingFill=false;if(chatDialog!=null)chatDialog.dismiss();if(web!=null)web.destroy();super.onDestroy();}
+    @Override public void onDestroy(){if(chooser!=null)chooser.onReceiveValue(null);if(microphone!=null)microphone.deny();if(captureAwaitingResume!=null)captureAwaitingResume.deny();clearTransfer();if(exportBytes!=null)java.util.Arrays.fill(exportBytes,(byte)0);pendingPassword=null;pendingFill=false;if(chatDialog!=null)chatDialog.dismiss();if(web!=null)web.destroy();super.onDestroy();}
 }
