@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "webVersion": "8.4.0",
+  "webVersion": "8.4.1",
   "packages": {
     "android": {
       "version": "8.4.0",
@@ -24,5 +24,5 @@
       "sha256": "3ab191d2ef951b159109af3b609dd0fad7cc2b15c5881275646c318516ea390f"
     }
   },
-  "notes": "Ailem 8.4 web: aramayı küçültme, gizleme ve geri dönme; HD hedefli otomatik kalite ve kamera değiştirme. Android 8.4.0 ilk kurulum APK’sı yayınlandı. Android 8.3 test paketiyle imzası farklıdır; eski kurulumu silmeden önce şifreli yedeğini doğrula. Windows/iOS cihaz paketleri 8.3.0 olarak uyumlu kalır."
+  "notes": "Ailem 8.4.1 web: ana panelde kamera ve mikrofon izinleri, ayrı/birleşik yerel izin testi ve arama hatasında izinlere geçiş. Mevcut Android 8.4.0, iOS/Windows 8.3.0 paketleriyle uyumlu; yeniden kurulum gerekmez."
 }
