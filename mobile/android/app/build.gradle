@@ -3,11 +3,11 @@ android {
     namespace 'tr.ailem.mobile'
     compileSdk 35
     defaultConfig {
-        applicationId 'tr.ailem.mobile.v83pilot'
+        applicationId 'tr.ailem.mobile.v843mic'
         minSdk 26
         targetSdk 35
-        versionCode 4
-        versionName '8.4.0'
+        versionCode 5
+        versionName '8.4.3'
     }
     buildTypes {
         release { minifyEnabled false }
