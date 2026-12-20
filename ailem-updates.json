@@ -1,13 +1,14 @@
 {
   "schema": 1,
-  "webVersion": "8.4.2",
+  "webVersion": "8.4.3",
   "packages": {
     "android": {
-      "version": "8.4.0",
-      "url": "https://github.com/ceydavatansever-sudo/Aile/releases/download/ailem-v8.4.0-pilot/Ailem_8_4_0_Android_Pilot.apk",
+      "version": "8.4.3",
+      "url": "https://github.com/ceydavatansever-sudo/Aile/releases/download/ailem-v8.4.3-pilot/Ailem_8_4_3_Android_Pilot.apk",
       "signing": "debug-pilot",
-      "size": 1179841,
-      "sha256": "88387c1e4046ca2910bc78dbe00443d12ff49d6487c7912eabb25c6b2d4d379f"
+      "installMode": "side-by-side",
+      "size": 1184689,
+      "sha256": "e930b50cd5ad5f3cafbfe238821444628f805baa1cb5544f9c209471620c4411"
     },
     "ios": {
       "version": "8.3.0",
@@ -24,5 +25,5 @@
       "sha256": "3ab191d2ef951b159109af3b609dd0fad7cc2b15c5881275646c318516ea390f"
     }
   },
-  "notes": "Ailem 8.4.2 web güncellemesi: kamera ve mikrofon izinleri; web sürümü ile cihaz paketinin güncelleme kontrolü ayrı gösterilir. Web arayüzünü yenileme düğmesi eklendi. Mevcut Android 8.4.0, iOS/Windows 8.3.0 paketleri geçerli."
+  "notes": "Android 8.4.3 mikrofon onarım paketi: MODIFY_AUDIO_SETTINGS izni, yerel mikrofon izin isteği ve Android görüşme mikrofonu testi. Ayrı uygulama olarak kurulur; 8.4.0 verilerini silmez. Web 8.4.3 arayüzü; iOS/Windows paketleri değişmedi."
 }
