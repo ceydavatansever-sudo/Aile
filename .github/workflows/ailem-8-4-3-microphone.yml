@@ -1,0 +1,70 @@
+name: Ailem 8.4.3 Android microphone pilot
+on:
+  push:
+    branches: [ailem-8-4-3-microphone]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Generate app assets
+        run: |
+          python3 mobile/shared/icon.py 192 mobile/android/app/src/main/res/drawable-nodpi/ic_launcher.png
+          mkdir -p mobile/android/app/src/main/assets
+          cp mobile/shared/download.js mobile/android/app/src/main/assets/download.js
+      - name: Build Android APK
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          gradle --no-daemon :app:assembleDebug :app:lintDebug
+          mkdir -p ../artifacts
+          cp app/build/outputs/apk/debug/app-debug.apk ../artifacts/Ailem_8_4_3_Android_Pilot.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs ../artifacts/Ailem_8_4_3_Android_Pilot.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging ../artifacts/Ailem_8_4_3_Android_Pilot.apk | grep -E "^package:|^sdkVersion:|^targetSdkVersion:|^application-label:"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions ../artifacts/Ailem_8_4_3_Android_Pilot.apk | tee /tmp/ailem-permissions.txt
+          grep -F "android.permission.RECORD_AUDIO" /tmp/ailem-permissions.txt
+          grep -F "android.permission.MODIFY_AUDIO_SETTINGS" /tmp/ailem-permissions.txt
+          grep -F "android.permission.CAMERA" /tmp/ailem-permissions.txt
+          cd ../artifacts
+          sha256sum Ailem_8_4_3_Android_Pilot.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ailem843-Android
+          path: |
+            mobile/artifacts/Ailem_8_4_3_Android_Pilot.apk
+            mobile/artifacts/SHA256SUMS.txt
+          retention-days: 14
+  publish-pilot:
+    needs: android
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Ailem843-Android
+          path: release-dist
+      - name: Publish immutable APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=ailem-v8.4.3-pilot
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; not replacing existing APK."
+            exit 1
+          fi
+          cd release-dist
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Ailem 8.4.3 – Android microphone fix" --notes "A separate Android microphone test app for family testing. Adds MODIFY_AUDIO_SETTINGS, native microphone permission and local capture test. Installs alongside 8.4.0; old data is not removed. Debug signed. Existing Cloudflare service and web address unchanged." Ailem_8_4_3_Android_Pilot.apk SHA256SUMS.txt
