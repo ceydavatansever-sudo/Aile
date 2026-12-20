@@ -187,7 +187,7 @@ public final class MainActivity extends Activity {
             "ceydavatansever-sudo.github.io".equalsIgnoreCase(u.getHost()) &&
             (u.getPort() == -1 || u.getPort() == 443) && u.getUserInfo() == null;
     }
-    private static final String NATIVE_VERSION="(()=>{if(window.top===window&&location.origin==='https://ceydavatansever-sudo.github.io'&&location.pathname==='/Aile/Ailem_8_3.html')window.__ailemNative={platform:'android',version:'8.3.0'};})()";
+    private static final String NATIVE_VERSION="(()=>{if(window.top===window&&location.origin==='https://ceydavatansever-sudo.github.io'&&location.pathname==='/Aile/Ailem_8_3.html')window.__ailemNative={platform:'android',version:'8.4.0'};})()";
     private Dialog chatDialog;
     private static boolean miniUrl(Uri u){return u!=null&&"https".equals(u.getScheme())&&"chatgpt.com".equalsIgnoreCase(u.getHost())&&(u.getPort()==-1||u.getPort()==443)&&u.getUserInfo()==null&&"/".equals(u.getPath())&&"ailem-mini".equals(u.getFragment());}
     private static boolean chatUrl(Uri u){
