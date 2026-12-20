@@ -6,7 +6,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <application android:allowBackup="false" android:usesCleartextTraffic="false"
-        android:label="Ailem 8.3 Test" android:icon="@drawable/ic_launcher"
+        android:label="Ailem 8.4" android:icon="@drawable/ic_launcher"
         android:theme="@style/AppTheme" android:supportsRtl="true">
         <activity android:name=".MainActivity" android:exported="true"
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|screenLayout|smallestScreenSize"
