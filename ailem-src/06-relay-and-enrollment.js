@@ -1,0 +1,317 @@
+// Ailem 8.0 server preview. Enrollment credential is supplied only in the local UI.
+// One packet per immutable event/recipient. HKDF derives a different AES-GCM key
+// for each keyed content ID; retries of identical content produce identical bytes.
+const RELAY_URL='https://plain-base-bca7ailem-mesaj-sunucusu.ceydavatansever.workers.dev';
+const RELAY_CHUNK=350000,RELAY_MAX_PARTS=48,RELAY_POLL=12000;
+let relaySession=null,relayTimer=null;
+const relaySlot=n=>'m'+names.indexOf(n);
+const relayName=s=>/^m[0-4]$/.test(s)?names[Number(s[1])]:null;
+const relayHex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
+const relayLive=s=>relaySession===s&&vaultConfig===s.config&&vaultKey&&user===s.owner&&!locking&&!s.abort.signal.aborted;
+function relayStop(){stopCallLoop();clearTimeout(relayTimer);relayTimer=null;if(relaySession)relaySession.abort.abort();relaySession=null}
+function relayStatus(s,msg){if(relayLive(s)){networkStatus=msg;refreshStatus()}}
+async function relayContext(config,owner){
+ const base=await crypto.subtle.importKey('raw',Uint8Array.from(config.secret.match(/../g),x=>parseInt(x,16)),'HKDF',false,['deriveKey','deriveBits']);
+ const salt=ENC.encode('Ailem-8 relay v1');
+ const hmac=await crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt,info:ENC.encode('packet-ID')},base,{name:'HMAC',hash:'SHA-256',length:256},false,['sign']);
+ const family=hex(await crypto.subtle.deriveBits({name:'HKDF',hash:'SHA-256',salt,info:ENC.encode('family routing ID')},base,256));
+ const sig=await crypto.subtle.importKey('jwk',config.identities[owner],{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
+ const roster=Object.fromEntries(names.map(n=>{const j=config.roster[n];return [relaySlot(n),{kty:'EC',crv:'P-256',x:j.x,y:j.y,ext:true}]}));
+ return {base,hmac,family,sig,roster,owner,actor:relaySlot(owner),config,abort:new AbortController(),busy:false}
+}
+async function relayRequest(s,path,extra,credential){
+ if(s.abort.signal.aborted)throw Error('Oturum kapandı.');
+ const raw=JSON.stringify(path==='/register'?extra:{family:s.family,actor:s.actor,ts:Date.now(),...extra});
+ const headers={'content-type':'application/json'};
+ if(path==='/register')headers['x-ailem-enrollment']=credential;
+ else headers['x-ailem-signature']=b64(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},s.sig,ENC.encode('AILEM-SERVER-1\n'+path+'\n'+raw)));
+ const control=new AbortController(),stop=()=>control.abort();
+ s.abort.signal.addEventListener('abort',stop,{once:true});const timeout=setTimeout(stop,25000);
+ if(s.abort.signal.aborted)stop();
+ try{
+  const response=await fetch(RELAY_URL+path,{method:'POST',headers,body:raw,signal:control.signal,cache:'no-store',credentials:'omit',redirect:'error'});
+  const result=await response.json();
+  if(!response.ok){const e=Error(result.error||'HTTP '+response.status);e.status=response.status;throw e}
+  return result
+ }finally{clearTimeout(timeout);s.abort.signal.removeEventListener('abort',stop)}
+}
+const relayAAD=(s,actor,recipient,id)=>ENC.encode(JSON.stringify(['Ailem-8',s.family,actor,recipient,id]));
+async function relayPacketId(s,actor,recipient,raw){return hex(await crypto.subtle.sign('HMAC',s.hmac,ENC.encode(JSON.stringify([actor,recipient,raw]))))}
+async function relayPacketKey(s,actor,recipient,id){
+ return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:ENC.encode(id),info:relayAAD(s,actor,recipient,id)},s.base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+}
+async function relayEncrypt(s,recipient,obj){
+ const raw=JSON.stringify(obj),id=await relayPacketId(s,s.actor,recipient,raw),k=await relayPacketKey(s,s.actor,recipient,id);
+ const chunk=b64(await crypto.subtle.encrypt({name:'AES-GCM',iv:new Uint8Array(12),additionalData:relayAAD(s,s.actor,recipient,id)},k,ENC.encode(raw)));
+ if(chunk.length>RELAY_CHUNK*RELAY_MAX_PARTS)throw Error('Dosya sunucu sınırını aşıyor.');
+ return {id,parts:chunk.match(new RegExp('.{1,'+RELAY_CHUNK+'}','g'))}
+}
+async function relayDecrypt(s,actor,id,chunk){
+ const k=await relayPacketKey(s,actor,s.actor,id),raw=DEC.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(12),additionalData:relayAAD(s,actor,s.actor,id)},k,unb64(chunk)));
+ if(await relayPacketId(s,actor,s.actor,raw)!==id)throw Error('Paket kimliği doğrulanamadı.');
+ return JSON.parse(raw)
+}
+function relayAccount(s){
+ const cfg=s.config.relay8||(s.config.relay8={enabled:false,accounts:{}});
+ const a=cfg.accounts[s.owner]||(cfg.accounts[s.owner]={cursor:0,sent:{}});
+ if(!Number.isSafeInteger(a.cursor)||a.cursor<0)a.cursor=0;
+ if(!a.sent||typeof a.sent!=='object')a.sent={};
+ return a
+}
+// Own outgoing messages, deletions, read receipts, last-edited panel records,
+// and own profile. Self mailbox is written before other recipients for recovery.
+function* relayOutgoing(owner,src){
+ const targets=ns=>[owner,...ns.filter(n=>n!==owner)];
+ for(const [id,m] of Object.entries(src.deleted))if(m.from===owner&&validTombstone(m))for(const n of targets(roomMembers(m.room)))yield [n,'d:'+id,'1',{kind:'delete',id,m}];
+ for(const m of src.messages)if(m.from===owner&&validMessage(m))for(const n of targets(roomMembers(m.room)))yield [n,'m:'+m.id,'1',{kind:'message',m}];
+ for(const m of src.messages)if(m.from!==owner&&visibleTo(m,owner)){
+  const state=src.receipts[m.id]?.[owner];
+  if(state===1||state===2)for(const n of [owner,m.from])yield [n,'r:'+m.id,String(state),{kind:'receipt',id:m.id,by:owner,state,from:m.from,room:m.room}]
+ }
+ for(const item of Object.values(src.familyItems))if(item.editor===owner&&panelValid(item))for(const n of targets(names))yield [n,'p:'+item.id,panelTag(item),{kind:'familyItem',item}];
+ const photo=src.photos[owner]||'',at=src.photoTimes[owner]||0;
+ if(at||photo)for(const n of targets(names))yield [n,'photo',at+':'+photo.length,{kind:'photo',name:owner,photo,at}]
+}
+function relayAccept(src,owner,actor,o){
+ if(!member(actor)||!o||typeof o!=='object')throw Error('Geçersiz sunucu paketi.');
+ let received=null,changed=false;
+ if(o.kind==='message'){
+  const m=o.m;if(!validMessage(m)||m.from!==actor||!visibleTo(m,owner))throw Error('Mesaj yetkisi doğrulanamadı.');
+  if(!own(src.deleted,m.id)&&!src.messages.some(x=>x.id===m.id)){src.messages.push(m);changed=true;received=m}
+  if(!own(src.deleted,m.id)&&m.from!==owner){
+   const rec=src.receipts[m.id]||(src.receipts[m.id]=dict()),read=readAllowed()&&owner===user&&m.room===key(room);
+   if((rec[owner]||0)<(read?2:1)){rec[owner]=read?2:1;changed=true}
+   if(read){const k=owner+'@'+m.room,seen=src.seen[k]||(src.seen[k]=[]);if(!seen.includes(m.id)){seen.push(m.id);changed=true}}
+  }
+ }else if(o.kind==='delete'){
+  const m=o.m;if(!idValid(o.id)||!validTombstone(m)||m.from!==actor||!visibleTo(m,owner))throw Error('Silme yetkisi doğrulanamadı.');
+  const prev=src.messages.find(x=>x.id===o.id);
+  if(prev&&(prev.from!==m.from||prev.room!==m.room))throw Error('Silme kaydı uyuşmuyor.');
+  if(!own(src.deleted,o.id)){src.deleted[o.id]={from:m.from,room:m.room};src.messages=src.messages.filter(x=>x.id!==o.id);delete src.receipts[o.id];changed=true}
+ }else if(o.kind==='receipt'){
+  if(!idValid(o.id)||o.by!==actor||![1,2].includes(o.state)||!member(o.from)||actor===o.from||!roomMembers(o.room).includes(actor)||!roomMembers(o.room).includes(o.from)||![actor,o.from].includes(owner))throw Error('Teslim bilgisi yetkisiz.');
+  const m=src.messages.find(x=>x.id===o.id);
+  if(m&&m.from===o.from&&m.room===o.room&&!own(src.deleted,o.id)){
+   const r=src.receipts[o.id]||(src.receipts[o.id]=dict());
+   if((r[actor]||0)<o.state){r[actor]=o.state;changed=true}
+   if(actor===owner&&o.state===2){const k=owner+'@'+m.room,seen=src.seen[k]||(src.seen[k]=[]);if(!seen.includes(m.id)){seen.push(m.id);changed=true}}
+  }
+ }else if(o.kind==='familyItem'){
+  const item=o.item;if(!panelValid(item)||item.editor!==actor)throw Error('Aile kaydı doğrulanamadı.');
+  if(newerPanel(item,src.familyItems[item.id])){src.familyItems[item.id]=cleanPanelItem(item);changed=true}
+ }else if(o.kind==='photo'){
+  if(o.name!==actor||!Number.isSafeInteger(o.at)||o.at<0||(o.photo!==''&&!mediaURL(o.photo,'image',MAX_IMAGE)))throw Error('Profil kaydı geçersiz.');
+  const last=src.photoTimes[actor]||0;
+  if(o.at>last||(!last&&!src.photos[actor]&&o.photo)){if(o.photo)src.photos[actor]=o.photo;else delete src.photos[actor];if(o.at)src.photoTimes[actor]=o.at;changed=true}
+ }else throw Error('Bilinmeyen sunucu paketi.');
+ return {received,changed}
+}
+async function relayDownload(s,a){
+ const result=await relayRequest(s,'/list',{after:a.cursor});
+ if(!Array.isArray(result.packets)||result.packets.length>30)throw Error('Sunucu yanıtı geçersiz.');
+ let changed=false,received=[],oldCursor=a.cursor,processed=0;
+ try{
+  // Small batches keep local persistence and polling responsive.
+  for(const p of result.packets.slice(0,5)){
+   const actor=relayName(p.actor);
+   if(!relayLive(s))return;
+   if(!actor||!relayHex(p.id)||!Number.isSafeInteger(p.seq)||p.seq<=a.cursor||!Number.isInteger(p.parts)||p.parts<1||p.parts>RELAY_MAX_PARTS)throw Error('Geçersiz paket listesi.');
+   const chunks=[];
+   for(let i=0;i<p.parts;i++){const {chunk}=await relayRequest(s,'/part',{seq:p.seq,part:i});if(typeof chunk!=='string'||chunk.length>RELAY_CHUNK||!chunk.length)throw Error('Eksik sunucu paketi.');chunks.push(chunk)}
+   const o=await relayDecrypt(s,p.actor,p.id,chunks.join(''));
+   if(!relayLive(s))return;
+   const r=relayAccept(data,s.owner,actor,o);if(r.received)received.push(r.received);changed=changed||r.changed;a.cursor=p.seq;processed++
+  }
+  if(processed&&!await save())throw Error(storageError||'Mesajlar cihaza kaydedilemedi.');
+ }catch(e){a.cursor=oldCursor;throw e}
+ if(!relayLive(s))return;
+ for(const m of received){fxRememberMessage(m,null,true);notifyMessage(m)}
+ if(changed&&view==='chat'&&!recording&&!document.querySelector('#compat-dialog'))chat({preserve:true});
+ refreshFamilyPanel();updateReceipts();
+ return result.packets.length>processed
+}
+async function relayUpload(s,a){
+ let sent=0;
+ for(const [recipient,type,tag,obj] of relayOutgoing(s.owner,data)){
+  if(!relayLive(s))return false;
+  const marker=relaySlot(recipient)+'|'+type;
+  if(a.sent[marker]===tag)continue;
+  const p=await relayEncrypt(s,relaySlot(recipient),obj);
+  let result;
+  for(let i=0;i<p.parts.length;i++){result=await relayRequest(s,'/push',{recipient:relaySlot(recipient),id:p.id,part:i,parts:p.parts.length,chunk:p.parts[i]})}
+  if(!result?.complete)throw Error('Sunucu paketi tamamlamadı.');
+  if(!relayLive(s))return false;
+  const before=a.sent[marker];a.sent[marker]=tag;
+  if(!await save()){if(before===undefined)delete a.sent[marker];else a.sent[marker]=before;throw Error(storageError||'Gönderim kaydı saklanamadı.')}
+  if(++sent>=8)return true
+ }
+ return false
+}
+function relaySchedule(s,delay=RELAY_POLL){clearTimeout(relayTimer);if(relayLive(s))relayTimer=setTimeout(()=>relayTick(s),delay)}
+async function relayTick(s=relaySession){
+ if(!s||!relayLive(s)||s.busy)return;
+ if(!s.config.relay8?.enabled)return;
+ if(navigator.onLine===false){relayStatus(s,'Çevrimdışı · mesajlar cihazda bekliyor');relaySchedule(s,RELAY_POLL);return}
+ s.busy=true;let delay=RELAY_POLL;
+ try{
+  const a=relayAccount(s);
+  const more=await relayDownload(s,a);
+  if(!relayLive(s))return;
+  const outgoing=await relayUpload(s,a);
+  if(!relayLive(s))return;
+  relayStatus(s,'Sunucu bağlı · şifreli eşitleme'+(more||outgoing?' sürüyor':' tamamlandı'));
+  if(more||outgoing)delay=1000
+ }catch(e){
+  if(relayLive(s)){relayStatus(s,e.status===401?'Aile kaydı gerekli · Bağlantı bölümünü aç':e.message==='Failed to fetch'?'Sunucuya ulaşılamadı · yeniden denenecek':'Eşitleme bekliyor · '+e.message);delay=e.status===401?30000:RELAY_POLL}
+ }finally{s.busy=false;if(relayLive(s))relaySchedule(s,document.visibilityState==='hidden'?Math.max(delay,30000):delay)}
+}
+async function relayStart(){
+ closePeers();const e=epoch,owner=user,config=vaultConfig;if(!owner||!config||!vaultKey)return;
+ networkStatus='Sunucu bağlantısı hazırlanıyor…';refreshStatus();
+ try{
+  const s=await relayContext(config,owner);
+  if(e!==epoch||user!==owner||!vaultKey||vaultConfig!==config){s.abort.abort();return}
+  relaySession=s;
+  if(config.relay8?.enabled){reconcileReceipts();if(!await save())throw Error('Kasa kaydedilemedi.');relayTick(s);startCallLoop(s)}
+  else relayStatus(s,'Sunucu kapalı · Bağlantı bölümünden etkinleştir')
+ }catch(err){if(epoch===e&&user===owner){networkStatus='Sunucu hazırlanamadı. Bağlantı bölümünden tekrar dene.';refreshStatus()}}
+}
+function relayPanel(){
+ const box=el('section',undefined,'shared-invite-panel'),status=el('p','','panel-status');status.setAttribute('role','status');
+ const enable=el('button','Sunucuyu etkinleştir'),pass=el('input'),register=el('button','Aileyi ilk kez kaydet','secondary');
+ pass.type='password';pass.placeholder='İlk kurulum anahtarı (ENROLLMENT_KEY)';pass.autocomplete='off';pass.maxLength=256;enable.type=register.type='button';
+ box.append(el('h3','Mesaj sunucusu'),el('p','Karşı cihaz kapalı olsa da şifreli mesajlar sunucuda bekler.'));
+ if(vaultConfig?.relay8?.enabled){box.append(el('small','Bu cihazda sunucu eşitlemesi etkin.'),status);return box}
+ box.append(el('small','Etkinleştirme, bu hesaba ait mevcut gönderileri ve son düzenlediğin aile kayıtlarını sunucuya aktarır.'),enable,pass,register,status);
+ let busy=false;
+ async function activate(first){
+  if(busy||!user||!vaultKey||locking)return;
+  const s=relaySession;if(!s||!relayLive(s)){status.textContent='Bağlantı hazırlanıyor; birkaç saniye sonra tekrar dene.';return}
+  if(first&&pass.value.length<32){status.textContent='Kurulum anahtarını gir.';return}
+  if(!confirm(first?'Bu cihazdaki mevcut ailenin kimliklerini sunucuya kaydet ve şifreli eşitlemeyi başlat?':'Bu cihazdaki mevcut aileyle şifreli eşitlemeyi başlat?'))return;
+  busy=true;enable.disabled=register.disabled=true;status.textContent='Bağlantı doğrulanıyor…';
+  try{
+   if(first)await relayRequest(s,'/register',{family:s.family,roster:s.roster},pass.value);
+   pass.value='';
+   await relayRequest(s,'/list',{after:0});
+   if(!relayLive(s))return;
+   const cfg=s.config.relay8||(s.config.relay8={enabled:false,accounts:{}}),prev=cfg.enabled;cfg.enabled=true;
+   if(!await save()){cfg.enabled=prev;throw Error('Cihaz ayarı kaydedilemedi.');}
+   status.textContent='Başarılı! Sunucu etkin; mesajlar eşitleniyor.';relayTick(s);startCallLoop(s)
+  }catch(e){pass.value='';status.textContent=e.status===401?'Aile henüz kayıtlı değil veya bu cihaz farklı aileye bağlı.':e.status===403?'Kurulum anahtarı yanlış veya eksik.':e.status===409?'Sunucu başka bir aileye kayıtlı. Mevcut kayıt korunuyor.':e.message}
+  finally{busy=false;enable.disabled=register.disabled=false}
+ }
+ enable.onclick=()=>activate(false);register.onclick=()=>activate(true);
+ return box
+}
+
+function startPeer(){return relayStart()}
+
+// Password-only new-device access for Ailem 8.3.
+// The family passphrase is never included in network requests. Independent
+// HKDF outputs produce an AES-GCM wrapping key and a download authorization token.
+const JOIN_SALT_INFO=ENC.encode('Ailem-8.1 bootstrap v1');
+async function joinMaterial(password,salt){
+ if(!strongPassword(password)||salt.length!==16)throw Error('Aile şifresi geçersiz.');
+ const pw=await crypto.subtle.importKey('raw',ENC.encode(password),'PBKDF2',false,['deriveBits']);
+ const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt,iterations:KDF_ROUNDS},pw,256);
+ const base=await crypto.subtle.importKey('raw',bits,'HKDF',false,['deriveBits','deriveKey']);
+ new Uint8Array(bits).fill(0);
+ const key=await crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:JOIN_SALT_INFO,info:ENC.encode('family bundle encryption')},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+ const proof=hex(await crypto.subtle.deriveBits({name:'HKDF',hash:'SHA-256',salt:JOIN_SALT_INFO,info:ENC.encode('download authorization')},base,256));
+ const proofHash=hex(await crypto.subtle.digest('SHA-256',ENC.encode(proof)));
+ return {key,proof,proofHash}
+}
+const joinAAD=(family,salt)=>JSON.stringify(['ailem-81-bootstrap',family,salt]);
+async function joinFetch(path,body){
+ const control=new AbortController(),timeout=setTimeout(()=>control.abort(),25000);
+ try{
+  const options={method:body?'POST':'GET',signal:control.signal,cache:'no-store',credentials:'omit',redirect:'error'};
+  if(body){options.headers={'content-type':'application/json'};options.body=JSON.stringify(body)}
+  const r=await fetch(RELAY_URL+path,options);
+  const result=await r.json();
+  if(!r.ok){const e=Error(r.status===403?'Ortak aile şifresi yanlış.':r.status===404?'Sunucu henüz 8.1’e güncellenmedi.':'Sunucu bağlantısı kurulamadı.');e.status=r.status;throw e}
+  return result
+ }finally{clearTimeout(timeout)}
+}
+async function joinBundleFor(config,owner,password){
+ const keys=allKeys(config);if(!keys)throw Error('Tüm aile hesaplarının kayıtlı olduğu cihaz gerekli.');
+ const s=await relayContext(config,owner);
+ try{
+  const salt=b64(random(16)),mat=await joinMaterial(password,unb64(salt));
+  const packet=await seal(mat.key,{v:81,secret:config.secret,roster:config.roster,keys},joinAAD(s.family,salt));
+  return {family:s.family,salt,proofHash:mat.proofHash,...packet}
+ }finally{s.abort.abort()}
+}
+async function joinDownloadConfig(password,info=null){
+ info=info||await joinFetch('/join-info');
+ if(info.ready!==true)throw Error('Yeni cihaz girişi henüz etkin değil. Ailenin mevcut 8.1 cihazında Bağlantı bölümünden bir kez etkinleştir.');
+ if(!relayHex(info.family)||typeof info.salt!=='string'||info.kdf!==KDF_ROUNDS)throw Error('Aile kaydı geçersiz.');
+ const material=await joinMaterial(password,unb64(info.salt));
+ const packet=await joinFetch('/join',{family:info.family,proof:material.proof});
+ if(packet.family!==info.family||packet.salt!==info.salt||typeof packet.ct!=='string'||packet.ct.length>40000)throw Error('Aile paketi geçersiz.');
+ const payload=await unseal(material.key,packet,joinAAD(info.family,info.salt));
+ if(payload?.v!==81||!/^[a-f0-9]{32}$/.test(payload.secret)||!payload.roster||!payload.keys)throw Error('Aile kimliği geçersiz.');
+ const roster=dict(),identities=dict();
+ for(const n of names){
+  const j=payload.roster[n],k=payload.keys[n];
+  if(!j||j.d||j.kty!=='EC'||j.crv!=='P-256'||!k?.d)throw Error('Aile kimliği geçersiz.');
+  const pub=await crypto.subtle.importKey('jwk',j,{name:'ECDSA',namedCurve:'P-256'},false,['verify']),priv=await crypto.subtle.importKey('jwk',k,{name:'ECDSA',namedCurve:'P-256'},false,['sign']),challenge=random(32);
+  if(!await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},pub,await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},priv,challenge),challenge))throw Error('Aile kimliği doğrulanamadı.');
+  roster[n]=j;identities[n]=k
+ }
+ const config={secret:payload.secret,roster,identities,relay8:{enabled:true,accounts:{}}};
+ const ctx=await relayContext(config,names[0]);
+ try{if(ctx.family!==info.family)throw Error('Aile kaydı uyuşmuyor.');await relayRequest(ctx,'/list',{after:0})}finally{ctx.abort.abort()}
+ return config
+}
+async function joinNewDevice(password){
+ const config=await joinDownloadConfig(password);
+ data=freshData();vaultConfig=config;vaultRev=0;
+ try{
+  const mat=await makeVaultMaterial(password);await commitMaterial(mat,0);
+  readyUnlocked();return mat.code
+ }catch(e){resetUnlockedState();throw e}
+}
+let joinRecoveryCode='';
+function joinRecoveryPanel(){
+ const code=joinRecoveryCode;joinRecoveryCode='';if(!code)return null;
+ const details=el('details'),copy=tinyButton('Kurtarma kodunu kopyala',async()=>{try{await navigator.clipboard.writeText(code);copy.textContent='Kopyalandı'}catch{value.hidden=false;value.select()}}),value=el('input');value.readOnly=true;value.type='text';value.value=code;value.hidden=true;
+ details.append(el('summary','İsteğe bağlı: cihaz kurtarma kodu'),el('p','Kodunu güvenli bir yerde saklayabilirsin. Atlarsan daha sonra Profil > Şifre değiştir bölümünden yeni kod oluşturabilirsin.'),copy,value);return details
+}
+function joinSetupPanel(){
+ const box=el('section',undefined,'shared-invite-panel'),status=el('p','','panel-status'),pass=el('input'),btn=el('button','Yeni cihazlarda şifreyle girişi aç');
+ status.setAttribute('role','status');pass.type='password';pass.placeholder='Mevcut ortak aile şifresi';pass.autocomplete='current-password';pass.maxLength=128;btn.type='button';
+ box.append(el('h3','Davet olmadan giriş'),el('p','Bir kez etkinleştir. Bundan sonra yeni cihazda Ailem adresini açan aile üyesi ortak şifreyi yazıp hesabını seçer.'),el('small','Ortak şifre tüm hesapları açar. Cihaz şifresini yerelde değiştirmek sunucudaki ortak giriş şifresini değiştirmez.'),pass,btn,status);
+ if(!allKeys(vaultConfig)){pass.disabled=btn.disabled=true;status.textContent='Etkinleştirme için tüm aile hesaplarının kayıtlı olduğu ilk cihazı kullan.'}
+ const owner=user,config=vaultConfig;let busy=false;
+ const active=()=>user===owner&&vaultConfig===config&&vaultKey&&!locking;
+ joinFetch('/join-info').then(info=>{if(active()&&info.ready===true)status.textContent='Şifreyle giriş sunucuda etkin.'}).catch(e=>{if(active())status.textContent=e.message});
+ btn.onclick=async()=>{
+  if(busy||!active())return;const s=relaySession,password=pass.value;
+  if(!s||!relayLive(s)){status.textContent='Sunucu oturumu hazır değil; yeniden dene.';return}
+  if(!strongPassword(password)){status.textContent='Ortak aile şifreni yaz.';return}
+  if(!confirm('Bu şifreyi bilen aile üyeleri yeni cihazda beş hesabı da açabilir. Şifreli giriş paketi sunucuya kaydedilsin mi?'))return;
+  busy=true;btn.disabled=true;status.textContent='Giriş paketi hazırlanıyor…';
+  try{
+   const rec=await getRecord(VAULT_ID),verified=await readVault(rec,password);if(verified.master)verified.master.fill(0);
+   if(!active())return;
+   const info=await joinFetch('/join-info');
+   if(info.ready){
+    const check=await joinDownloadConfig(password,info);
+    if(check.secret!==config.secret||!sameRoster(check.roster,config.roster))throw Error('Sunucu başka bir aileye bağlı.');
+   }else{
+    const packet=await joinBundleFor(config,owner,password);
+    if(!active())return;
+    await relayRequest(s,'/join-setup',{salt:packet.salt,proofHash:packet.proofHash,iv:packet.iv,ct:packet.ct});
+    const check=await joinDownloadConfig(password);
+    if(check.secret!==config.secret||!sameRoster(check.roster,config.roster))throw Error('Giriş paketi doğrulanamadı.')
+   }
+   if(!active())return;pass.value='';status.textContent='Hazır! Artık başka cihazda yalnızca aile şifresiyle giriş yapılabilir.'
+  }catch(e){if(active())status.textContent=e.message||'Giriş etkinleştirilemedi.'}
+  finally{pass.value='';btn.disabled=false;busy=false}
+ };
+ return box
+}
+
+
