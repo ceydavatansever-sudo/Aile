@@ -163,3 +163,114 @@ await bob.run('relayDownload(relaySession,relayAccount(relaySession))');
 assert.equal(bob.run("data.messages.some(m=>m.body==='after missing part')"),true);
 assert.equal(bob.run('relayAccount(relaySession).quarantine.length'),2);
 console.log('PASS: explicit missing immutable part is retried before quarantine; subsequent records still delivered.');
+
+// 8.8.1: independent test fixtures in the in-memory database only.
+// Use real encrypted recovery records at the first and overflow positions.
+let fixtureId=0;
+function fixturePacket(slot,chunk,id=('f'+(++fixtureId).toString(16).padStart(63,'0'))){
+ const row=sqlite.prepare('INSERT INTO packets(actor,recipient,packet_id,total,created_at,ready) VALUES(?,?,?,?,?,1)').run('m0',slot,id,1,Date.now());
+ const p=Number(row.lastInsertRowid);
+ sqlite.prepare('INSERT INTO packet_chunks(packet_seq,part,ciphertext) VALUES(?,0,?)').run(p,chunk);
+ const i=sqlite.prepare('INSERT INTO inbox(recipient,packet_seq) VALUES(?,?)').run(slot,p);
+ return {packet:p,seq:Number(i.lastInsertRowid)}
+}
+async function fixtureGood(owner,body){
+ alice.testOwner=owner;alice.testBody=body;
+ const packet=await alice.run("relayEncrypt(relaySession,relaySlot(testOwner),{kind:'message',m:makeMessage(testBody,key(testOwner))})");
+ assert.equal(packet.parts.length,1);return {id:packet.id,chunk:packet.parts[0]}
+}
+async function newReceiver(owner){
+ const ctx=context();ctx.imported=structuredClone(config);ctx.testOwner=owner;
+ await ctx.run("user=testOwner;data=freshData();vaultKey={};vaultConfig=imported;save=async()=>true;persistCurrent=async(k,s,c,payload)=>{globalThis.savedPayload=structuredClone(payload)};refreshStatus=()=>{};refreshFamilyPanel=()=>{};updateReceipts=()=>{};notifyMessage=()=>{};fxRememberMessage=()=>{};relayContext(vaultConfig,user).then(s=>{relaySession=s})");
+ return ctx
+}
+async function drain(ctx,max=500){
+ for(let i=0;i<max;i++)if(!await ctx.run('relayDownload(relaySession,relayAccount(relaySession))'))return;
+ throw Error('Synthetic mailbox did not drain')
+}
+async function floodTest(receiver,slot,owner,count){
+ await drain(receiver);
+ assert.equal(receiver.run('relayQuarantineInfo(relayAccount(relaySession)).count'),0);
+ const firstGood=await fixtureGood(owner,'recovered first '+count),lastGood=await fixtureGood(owner,'recovered overflow '+count),after=await fixtureGood(owner,'healthy after '+count);
+ const first=fixturePacket(slot,'AAAA',firstGood.id);
+ for(let i=1;i<count-1;i++)fixturePacket(slot,'AAAA');
+ const last=fixturePacket(slot,'AAAA',lastGood.id),post=fixturePacket(slot,after.chunk,after.id);
+ const stats=()=>receiver.run('relayQuarantineInfo(relayAccount(relaySession))');
+ // Fail the first write that would extend the overflow counter; the prior
+ // cursor, full detail sample and any later good message must stay unchanged.
+ for(let i=0;i<20;i++)await receiver.run('relayDownload(relaySession,relayAccount(relaySession))');
+ assert.equal(stats().count,100);assert.equal(stats().overflow.count,0);
+ const beforeOverflow=receiver.run('relayAccount(relaySession).cursor');
+ receiver.run("var persistBeforeOverflow=persistCurrent;persistCurrent=async()=>{throw Error('overflow write failed')}");
+ await assert.rejects(receiver.run('relayDownload(relaySession,relayAccount(relaySession))'),/overflow write failed/);
+ assert.equal(receiver.run('relayAccount(relaySession).cursor'),beforeOverflow);assert.equal(stats().count,100);
+ receiver.testCount=count;assert.equal(receiver.run("data.messages.some(m=>m.body==='healthy after '+testCount)"),false);
+ receiver.run('persistCurrent=persistBeforeOverflow');
+ await drain(receiver);
+ assert.equal(stats().count,count);assert.equal(stats().detail.length,100);assert.equal(stats().overflow.count,count-100);assert.equal(stats().first,first.seq);
+ assert.equal(receiver.run('relayAccount(relaySession).cursor'),post.seq);
+ assert.equal(receiver.run('savedPayload.config.relay8.accounts[user].quarantineOverflow.count'),count-100);
+ receiver.testCount=count;
+ assert.equal(receiver.run("data.messages.filter(m=>m.body==='healthy after '+testCount).length"),1);
+ // Starting replay must itself be durable, and must not reset on a failed write.
+ receiver.run("var persistBeforeReplay=persistCurrent;persistCurrent=async()=>{throw Error('retry write failed')}");
+ await assert.rejects(receiver.run('relayRetryQuarantine(relaySession,relayAccount(relaySession))'),/retry write failed/);
+ assert.equal(stats().count,count);assert.equal(receiver.run('relayAccount(relaySession).cursor'),post.seq);assert.equal(stats().replay,null);
+ receiver.run('persistCurrent=persistBeforeReplay');
+ // Repair the first bad packet and one beyond the retained details.
+ sqlite.prepare('UPDATE packet_chunks SET ciphertext=? WHERE packet_seq=?').run(firstGood.chunk,first.packet);
+ sqlite.prepare('UPDATE packet_chunks SET ciphertext=? WHERE packet_seq=?').run(lastGood.chunk,last.packet);
+ assert.equal(await receiver.run('relayRetryQuarantine(relaySession,relayAccount(relaySession))'),true);
+ assert.equal(stats().replay.previousCount,count);
+ assert.equal(receiver.run('relayAccount(relaySession).cursor'),first.seq-1);
+ // Mid-replay restart: resume from the saved payload, no count inflation.
+ await receiver.run('relayDownload(relaySession,relayAccount(relaySession))');
+ assert(stats().replay);
+ await receiver.run("data=savedPayload.data;vaultConfig=savedPayload.config;relaySession.abort.abort();relayContext(vaultConfig,user).then(s=>{relaySession=s})");
+ await drain(receiver);
+ assert.equal(stats().count,count-2);
+ assert.equal(stats().detail.length,Math.min(count-2,100));assert.equal(stats().overflow.count,Math.max(0,count-102));
+ assert.equal(stats().replay,null);assert.equal(receiver.run('relayAccount(relaySession).cursor'),post.seq);
+ assert.equal(receiver.run("data.messages.filter(m=>m.body==='recovered first '+testCount).length"),1);
+ assert.equal(receiver.run("data.messages.filter(m=>m.body==='recovered overflow '+testCount).length"),1);
+ assert.equal(receiver.run("data.messages.filter(m=>m.body==='healthy after '+testCount).length"),1);
+ // A second full replay with no repairs must not inflate the total.
+ assert.equal(await receiver.run('relayRetryQuarantine(relaySession,relayAccount(relaySession))'),true);
+ await drain(receiver);assert.equal(stats().count,count-2);assert.equal(stats().replay,null);
+ console.log('PASS: '+count+' corrupt packets, bounded detail/overflow, later valid message, failed rewind rollback, persisted restart, repaired overflow and unchanged replay count.');
+}
+await floodTest(other,'m3','Ömer',101);
+const largeReceiver=await newReceiver('Yusuf Alp');
+await floodTest(largeReceiver,'m2','Yusuf Alp',1000);
+
+// Distinguish corrupt stored payload from generic temporary responses.
+await drain(bob);
+const countBefore=bob.run('relayQuarantineInfo(relayAccount(relaySession)).count');
+for(const badChunk of ['', 'not base64!', 'A'.repeat(350001)]){
+ const bad=fixturePacket('m1',badChunk);
+ const good=await fixtureGood('Ceyda','healthy after invalid chunk '+bad.seq);
+ const next=fixturePacket('m1',good.chunk,good.id);
+ const prev=bob.run('relayAccount(relaySession).cursor');
+ for(let i=0;i<2;i++){await assert.rejects(bob.run('relayDownload(relaySession,relayAccount(relaySession))'),/Sunucu paket parçası/);assert.equal(bob.run('relayAccount(relaySession).cursor'),prev)}
+ await drain(bob);
+ assert.equal(bob.run('relayAccount(relaySession).cursor'),next.seq);
+ bob.expected='healthy after invalid chunk '+bad.seq;
+ assert.equal(bob.run('data.messages.some(m=>m.body===expected)'),true)
+}
+assert.equal(bob.run('relayQuarantineInfo(relayAccount(relaySession)).count'),countBefore+3);
+console.log('PASS: empty, invalid-character and oversized stored chunks quarantined after three confirmations; following valid packets delivered.');
+
+const retryGood=await fixtureGood('Ceyda','healthy after transient responses'),retryRow=fixturePacket('m1',retryGood.chunk,retryGood.id);
+const savedCursor=bob.run('relayAccount(relaySession).cursor'),savedCount=bob.run('relayQuarantineInfo(relayAccount(relaySession)).count');
+bob.retrySeq=retryRow.seq;
+bob.run("var realPartRequest=relayRequest;relayRequest=async(s,path,x)=>{if(path==='/part'&&x.seq===retrySeq){if(failure==='shape')return {error:'unexpected response'};if(failure==='empty')return {chunk:''};const e=Error(failure==='timeout'?'timeout':failure==='503'?'server-unavailable':'not-found');if(failure!=='timeout')e.status=Number(failure);throw e}return realPartRequest(s,path,x)}");
+for(const failure of ['404','503','timeout','shape','empty','503','empty','empty']){
+ bob.failure=failure;await assert.rejects(bob.run('relayDownload(relaySession,relayAccount(relaySession))'));
+ assert.equal(bob.run('relayAccount(relaySession).cursor'),savedCursor);assert.equal(bob.run('relayQuarantineInfo(relayAccount(relaySession)).count'),savedCount)
+}
+bob.run('relayRequest=realPartRequest');
+await drain(bob);
+assert.equal(bob.run('relayAccount(relaySession).cursor'),retryRow.seq);
+assert.equal(bob.run("data.messages.filter(m=>m.body==='healthy after transient responses').length"),1);
+assert.equal(bob.run('relayQuarantineInfo(relayAccount(relaySession)).count'),savedCount);
+console.log('PASS: generic 404/503, timeout, malformed response and intermittent empty response cannot falsely quarantine a valid packet.');
