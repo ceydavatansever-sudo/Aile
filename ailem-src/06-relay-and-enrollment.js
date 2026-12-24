@@ -5,7 +5,7 @@ const RELAY_URL='https://plain-base-bca7ailem-mesaj-sunucusu.ceydavatansever.wor
 const RELAY_CHUNK=350000,RELAY_MAX_PARTS=48,RELAY_POLL=12000;
 let relaySession=null,relayTimer=null;
 const relaySlot=n=>'m'+names.indexOf(n);
-const relayName=s=>/^m[0-4]$/.test(s)?names[Number(s[1])]:null;
+const relayName=s=>typeof s==='string'&&/^m[0-4]$/.test(s)?names[Number(s[1])]:null;
 const relayHex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 const relayLive=s=>relaySession===s&&vaultConfig===s.config&&vaultKey&&user===s.owner&&!locking&&!s.abort.signal.aborted;
 function relayStop(){stopCallLoop();clearTimeout(relayTimer);relayTimer=null;if(relaySession)relaySession.abort.abort();relaySession=null}
@@ -46,10 +46,20 @@ async function relayEncrypt(s,recipient,obj){
  if(chunk.length>RELAY_CHUNK*RELAY_MAX_PARTS)throw Error('Dosya sunucu sınırını aşıyor.');
  return {id,parts:chunk.match(new RegExp('.{1,'+RELAY_CHUNK+'}','g'))}
 }
+// Only authenticated-content/format failures are permanent. Network, database,
+ // key derivation and unexpected runtime failures must be retried.
+class RelayInvalidPacket extends Error {}
 async function relayDecrypt(s,actor,id,chunk){
- const k=await relayPacketKey(s,actor,s.actor,id),raw=DEC.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(12),additionalData:relayAAD(s,actor,s.actor,id)},k,unb64(chunk)));
- if(await relayPacketId(s,actor,s.actor,raw)!==id)throw Error('Paket kimliği doğrulanamadı.');
- return JSON.parse(raw)
+ const k=await relayPacketKey(s,actor,s.actor,id);
+ let bytes;
+ try{bytes=unb64(chunk)}catch(e){if(e.message==='Geçersiz veri'||e.name==='InvalidCharacterError')throw new RelayInvalidPacket('Geçersiz şifreli paket.');throw e}
+ let plain;
+ try{plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(12),additionalData:relayAAD(s,actor,s.actor,id)},k,bytes)}
+ catch(e){if(e.name==='OperationError')throw new RelayInvalidPacket('Paket şifresi doğrulanamadı.');throw e}
+ let raw;
+ try{raw=DEC.decode(plain)}catch(e){if(e.name==='TypeError')throw new RelayInvalidPacket('Paket metni geçersiz.');throw e}
+ if(await relayPacketId(s,actor,s.actor,raw)!==id)throw new RelayInvalidPacket('Paket kimliği doğrulanamadı.');
+ try{return JSON.parse(raw)}catch(e){if(e.name==='SyntaxError')throw new RelayInvalidPacket('Paket biçimi geçersiz.');throw e}
 }
 function relayAccount(s){
  const cfg=s.config.relay8||(s.config.relay8={enabled:false,accounts:{}});
@@ -72,24 +82,24 @@ function* relayOutgoing(owner,src){
  const photo=src.photos[owner]||'',at=src.photoTimes[owner]||0;
  if(at||photo)for(const n of targets(names))yield [n,'photo',at+':'+photo.length,{kind:'photo',name:owner,photo,at}]
 }
-function relayAccept(src,owner,actor,o){
- if(!member(actor)||!o||typeof o!=='object')throw Error('Geçersiz sunucu paketi.');
+function relayAccept(src,owner,actor,o,readRoom=readAllowed()&&owner===user?key(room):null){
+ if(!member(actor)||!o||typeof o!=='object')throw new RelayInvalidPacket('Geçersiz sunucu paketi.');
  let received=null,changed=false;
  if(o.kind==='message'){
-  const m=o.m;if(!validMessage(m)||m.from!==actor||!visibleTo(m,owner))throw Error('Mesaj yetkisi doğrulanamadı.');
+  const m=o.m;if(!validMessage(m)||m.from!==actor||!visibleTo(m,owner))throw new RelayInvalidPacket('Mesaj yetkisi doğrulanamadı.');
   if(!own(src.deleted,m.id)&&!src.messages.some(x=>x.id===m.id)){src.messages.push(m);changed=true;received=m}
   if(!own(src.deleted,m.id)&&m.from!==owner){
-   const rec=src.receipts[m.id]||(src.receipts[m.id]=dict()),read=readAllowed()&&owner===user&&m.room===key(room);
+   const rec=src.receipts[m.id]||(src.receipts[m.id]=dict()),read=readRoom===m.room;
    if((rec[owner]||0)<(read?2:1)){rec[owner]=read?2:1;changed=true}
    if(read){const k=owner+'@'+m.room,seen=src.seen[k]||(src.seen[k]=[]);if(!seen.includes(m.id)){seen.push(m.id);changed=true}}
   }
  }else if(o.kind==='delete'){
-  const m=o.m;if(!idValid(o.id)||!validTombstone(m)||m.from!==actor||!visibleTo(m,owner))throw Error('Silme yetkisi doğrulanamadı.');
+  const m=o.m;if(!idValid(o.id)||!validTombstone(m)||m.from!==actor||!visibleTo(m,owner))throw new RelayInvalidPacket('Silme yetkisi doğrulanamadı.');
   const prev=src.messages.find(x=>x.id===o.id);
-  if(prev&&(prev.from!==m.from||prev.room!==m.room))throw Error('Silme kaydı uyuşmuyor.');
+  if(prev&&(prev.from!==m.from||prev.room!==m.room))throw new RelayInvalidPacket('Silme kaydı uyuşmuyor.');
   if(!own(src.deleted,o.id)){src.deleted[o.id]={from:m.from,room:m.room};src.messages=src.messages.filter(x=>x.id!==o.id);delete src.receipts[o.id];changed=true}
  }else if(o.kind==='receipt'){
-  if(!idValid(o.id)||o.by!==actor||![1,2].includes(o.state)||!member(o.from)||actor===o.from||!roomMembers(o.room).includes(actor)||!roomMembers(o.room).includes(o.from)||![actor,o.from].includes(owner))throw Error('Teslim bilgisi yetkisiz.');
+  if(!idValid(o.id)||o.by!==actor||![1,2].includes(o.state)||!member(o.from)||actor===o.from||!roomMembers(o.room).includes(actor)||!roomMembers(o.room).includes(o.from)||![actor,o.from].includes(owner))throw new RelayInvalidPacket('Teslim bilgisi yetkisiz.');
   const m=src.messages.find(x=>x.id===o.id);
   if(m&&m.from===o.from&&m.room===o.room&&!own(src.deleted,o.id)){
    const r=src.receipts[o.id]||(src.receipts[o.id]=dict());
@@ -97,38 +107,109 @@ function relayAccept(src,owner,actor,o){
    if(actor===owner&&o.state===2){const k=owner+'@'+m.room,seen=src.seen[k]||(src.seen[k]=[]);if(!seen.includes(m.id)){seen.push(m.id);changed=true}}
   }
  }else if(o.kind==='familyItem'){
-  const item=o.item;if(!panelValid(item)||item.editor!==actor)throw Error('Aile kaydı doğrulanamadı.');
+  const item=o.item;if(!panelValid(item)||item.editor!==actor)throw new RelayInvalidPacket('Aile kaydı doğrulanamadı.');
   if(newerPanel(item,src.familyItems[item.id])){src.familyItems[item.id]=cleanPanelItem(item);changed=true}
  }else if(o.kind==='photo'){
-  if(o.name!==actor||!Number.isSafeInteger(o.at)||o.at<0||(o.photo!==''&&!mediaURL(o.photo,'image',MAX_IMAGE)))throw Error('Profil kaydı geçersiz.');
+  if(o.name!==actor||!Number.isSafeInteger(o.at)||o.at<0||(o.photo!==''&&!mediaURL(o.photo,'image',MAX_IMAGE)))throw new RelayInvalidPacket('Profil kaydı geçersiz.');
   const last=src.photoTimes[actor]||0;
   if(o.at>last||(!last&&!src.photos[actor]&&o.photo)){if(o.photo)src.photos[actor]=o.photo;else delete src.photos[actor];if(o.at)src.photoTimes[actor]=o.at;changed=true}
- }else throw Error('Bilinmeyen sunucu paketi.');
+ }else throw new RelayInvalidPacket('Bilinmeyen sunucu paketi.');
  return {received,changed}
 }
-async function relayDownload(s,a){
- const result=await relayRequest(s,'/list',{after:a.cursor});
- if(!Array.isArray(result.packets)||result.packets.length>30)throw Error('Sunucu yanıtı geçersiz.');
- let changed=false,received=[],oldCursor=a.cursor,processed=0;
- try{
-  // Small batches keep local persistence and polling responsive.
-  for(const p of result.packets.slice(0,5)){
-   const actor=relayName(p.actor);
-   if(!relayLive(s))return;
-   if(!actor||!relayHex(p.id)||!Number.isSafeInteger(p.seq)||p.seq<=a.cursor||!Number.isInteger(p.parts)||p.parts<1||p.parts>RELAY_MAX_PARTS)throw Error('Geçersiz paket listesi.');
-   const chunks=[];
-   for(let i=0;i<p.parts;i++){const {chunk}=await relayRequest(s,'/part',{seq:p.seq,part:i});if(typeof chunk!=='string'||chunk.length>RELAY_CHUNK||!chunk.length)throw Error('Eksik sunucu paketi.');chunks.push(chunk)}
-   const o=await relayDecrypt(s,p.actor,p.id,chunks.join(''));
-   if(!relayLive(s))return;
-   const r=relayAccept(data,s.owner,actor,o);if(r.received)received.push(r.received);changed=changed||r.changed;a.cursor=p.seq;processed++
+const RELAY_QUARANTINE_LIMIT=100;
+function relayQuarantine(a){
+ const q=a.quarantine;
+ return Array.isArray(q)?q.filter(x=>x&&Number.isSafeInteger(x.seq)&&x.seq>0&&relayHex(x.id)&&typeof x.reason==='string').slice(0,RELAY_QUARANTINE_LIMIT):[]
+}
+// Build and persist a separate snapshot in the existing serialized save queue.
+// The cursor and quarantine are stored in the SAME encrypted record as messages.
+// No cursor advances, notifications, or in-memory incoming changes on write failure.
+function relayCommitDownload(s,a,entries,oldCursor){
+ if(!entries.length)return Promise.resolve({changed:false,received:[]});
+ const task=saving.catch(()=>{}).then(async()=>{
+  if(!relayLive(s)||a.cursor!==oldCursor)return null;
+  const snapshot=mergeData(freshData(),data),q=relayQuarantine(a),valid=[];
+  let cursor=oldCursor,changed=false;
+  for(const entry of entries){
+   let reason=entry.reason;
+   if(!reason){
+    try{const readRoom=readAllowed()&&s.owner===user?key(room):null,r=relayAccept(snapshot,s.owner,entry.actor,entry.obj,readRoom);changed=changed||r.changed;valid.push({...entry,readRoom})}
+    catch(e){if(!(e instanceof RelayInvalidPacket))throw e;reason=e.message}
+   }
+   if(reason){
+    if(!q.some(x=>x.seq===entry.seq&&x.id===entry.id)){
+     if(q.length>=RELAY_QUARANTINE_LIMIT)throw Error('Paket karantinası dolu. Bağlantı bölümünden tekrar dene.');
+     q.push({seq:entry.seq,id:entry.id,reason:reason.slice(0,100)})
+    }
+   }else{
+    const index=q.findIndex(x=>x.seq===entry.seq&&x.id===entry.id);if(index>=0)q.splice(index,1)
+   }
+   cursor=entry.seq
   }
-  if(processed&&!await save())throw Error(storageError||'Mesajlar cihaza kaydedilemedi.');
- }catch(e){a.cursor=oldCursor;throw e}
- if(!relayLive(s))return;
- for(const m of received){fxRememberMessage(m,null,true);notifyMessage(m)}
- if(changed&&view==='chat'&&!recording&&!document.querySelector('#compat-dialog'))chat({preserve:true});
+  if(cursor===oldCursor)return {changed:false,received:[]};
+  const cfg=s.config.relay8,config={...s.config,relay8:{...cfg,accounts:{...cfg.accounts,[s.owner]:{...a,cursor,quarantine:q}}}};
+  try{await persistCurrent(vaultKey,vaultSalt,false,{data:snapshot,config});storageOK=true;storageError=''}
+  catch(e){storageOK=false;storageError=e.message||'Şifreli kayıt hatası.';throw e}
+  // Other UI actions can queue writes while encryption is underway; merge only
+  // incoming events back into the CURRENT live state, never replace local edits.
+  const received=[];
+  for(const entry of valid){
+   try{const r=relayAccept(data,s.owner,entry.actor,entry.obj,entry.readRoom);if(r.received)received.push(r.received);changed=changed||r.changed}
+   catch(e){ // Unexpected concurrent conflict: retain old cursor for safe replay.
+    throw Error('Eşitleme çakışması · yeniden denenecek.')
+   }
+  }
+  a.cursor=cursor;a.quarantine=q;
+  return {changed,received}
+ });
+ saving=task.catch(()=>{});return task
+}
+async function relayDownload(s,a){
+ const oldCursor=a.cursor,result=await relayRequest(s,'/list',{after:oldCursor});
+ if(!Array.isArray(result.packets)||result.packets.length>30)throw Error('Sunucu yanıtı geçersiz.');
+ const entries=[];let last=oldCursor,temporary=null;
+ // Validate sequence/order before trusting the list cursor. An invalid list is
+ // not a proven corrupt packet and must not cause data to be skipped.
+ for(const p of result.packets.slice(0,5)){
+  const actor=relayName(p?.actor);
+  if(!actor||!relayHex(p.id)||!Number.isSafeInteger(p.seq)||p.seq<=last||!Number.isInteger(p.parts)||p.parts<1||p.parts>RELAY_MAX_PARTS)throw Error('Geçersiz paket listesi.');
+  last=p.seq
+ }
+ for(const p of result.packets.slice(0,5)){
+  if(!relayLive(s))return false;
+  const actor=relayName(p.actor),chunks=[];
+  try{
+   for(let i=0;i<p.parts;i++){
+    let part;
+    try{part=await relayRequest(s,'/part',{seq:p.seq,part:i})}
+    catch(e){
+     // An explicit immutable inbox part-not-found may indicate a damaged
+     // server record. Retry twice first (never classify a generic 404/5xx).
+     if(e.status===404&&e.message==='packet-not-found'){
+      const tag=p.seq+':'+p.id+':'+i,last=s.missingPart;
+      s.missingPart={tag,count:last?.tag===tag?last.count+1:1};
+      if(s.missingPart.count>=3){s.missingPart=null;throw new RelayInvalidPacket('Sunucu paket parçası üç kez bulunamadı.')}
+     }
+     throw e
+    }
+    if(s.missingPart?.tag===p.seq+':'+p.id+':'+i)s.missingPart=null;
+    const chunk=part?.chunk;if(typeof chunk!=='string'||chunk.length>RELAY_CHUNK||!chunk.length)throw Error('Eksik sunucu paketi.');chunks.push(chunk)
+   }
+   const obj=await relayDecrypt(s,p.actor,p.id,chunks.join(''));
+   entries.push({seq:p.seq,id:p.id,actor,obj})
+  }catch(e){
+   if(e instanceof RelayInvalidPacket)entries.push({seq:p.seq,id:p.id,reason:e.message});
+   else{temporary=e;break}
+  }
+ }
+ if(!relayLive(s))return false;
+ const committed=await relayCommitDownload(s,a,entries,oldCursor);
+ if(!relayLive(s)||!committed)return false;
+ for(const m of committed.received){fxRememberMessage(m,null,true);notifyMessage(m)}
+ if(committed.changed&&view==='chat'&&!recording&&!document.querySelector('#compat-dialog'))chat({preserve:true});
  refreshFamilyPanel();updateReceipts();
- return result.packets.length>processed
+ if(temporary)throw temporary;
+ return result.packets.length>entries.length
 }
 async function relayUpload(s,a){
  let sent=0;
@@ -155,11 +236,15 @@ async function relayTick(s=relaySession){
  s.busy=true;let delay=RELAY_POLL;
  try{
   const a=relayAccount(s);
-  const more=await relayDownload(s,a);
+  let more=false,outgoing=false,downloadError=null,uploadError=null;
+  try{more=await relayDownload(s,a)}catch(e){downloadError=e}
   if(!relayLive(s))return;
-  const outgoing=await relayUpload(s,a);
+  // A stalled download must not prevent already-saved outgoing messages.
+  try{outgoing=await relayUpload(s,a)}catch(e){uploadError=e}
   if(!relayLive(s))return;
-  relayStatus(s,'Sunucu bağlı · şifreli eşitleme'+(more||outgoing?' sürüyor':' tamamlandı'));
+  if(downloadError||uploadError)throw downloadError||uploadError;
+  const quarantined=relayQuarantine(a).length;
+  relayStatus(s,'Sunucu bağlı · şifreli eşitleme'+(more||outgoing?' sürüyor':' tamamlandı')+(quarantined?' · '+quarantined+' paket karantinada':''));
   if(more||outgoing)delay=1000
  }catch(e){
   if(relayLive(s)){relayStatus(s,e.status===401?'Aile kaydı gerekli · Bağlantı bölümünü aç':e.message==='Failed to fetch'?'Sunucuya ulaşılamadı · yeniden denenecek':'Eşitleme bekliyor · '+e.message);delay=e.status===401?30000:RELAY_POLL}
@@ -181,7 +266,24 @@ function relayPanel(){
  const enable=el('button','Sunucuyu etkinleştir'),pass=el('input'),register=el('button','Aileyi ilk kez kaydet','secondary');
  pass.type='password';pass.placeholder='İlk kurulum anahtarı (ENROLLMENT_KEY)';pass.autocomplete='off';pass.maxLength=256;enable.type=register.type='button';
  box.append(el('h3','Mesaj sunucusu'),el('p','Karşı cihaz kapalı olsa da şifreli mesajlar sunucuda bekler.'));
- if(vaultConfig?.relay8?.enabled){box.append(el('small','Bu cihazda sunucu eşitlemesi etkin.'),status);return box}
+ if(vaultConfig?.relay8?.enabled){
+  box.append(el('small','Bu cihazda sunucu eşitlemesi etkin.'),status);
+  const session=relaySession,account=session&&relayLive(session)?relayAccount(session):vaultConfig.relay8.accounts?.[user],q=account?relayQuarantine(account):[];
+  if(q.length){
+   box.append(el('p',q.length+' doğrulanamayan paket karantinada. Sunucudaki kayıtlar silinmedi. Diğer geçerli mesajlar işlenebilir.','panel-help'));
+   const retry=el('button','Karantinadaki paketleri tekrar dene','secondary');retry.type='button';
+   retry.onclick=async()=>{
+    const s=relaySession;if(!s||!relayLive(s)||s.busy){status.textContent='Eşitleme devam ediyor. Biraz sonra tekrar dene.';return}
+    const a=relayAccount(s),pending=relayQuarantine(a);if(!pending.length)return;
+    if(!confirm('Karantinadaki ilk kayıttan itibaren sunucu geçmişi tekrar doğrulansın mı? Mevcut mesajlar silinmez.'))return;
+    s.busy=true;retry.disabled=true;const before=a.cursor;a.cursor=Math.min(before,Math.min(...pending.map(x=>x.seq))-1);
+    try{if(!await save()){a.cursor=before;throw Error(storageError||'Eşitleme konumu kaydedilemedi.')}
+     status.textContent='Yeniden doğrulama başlatıldı. Geçersiz kalan paketler karantinada tutulacak.'
+    }catch(e){status.textContent=e.message}
+    finally{s.busy=false;retry.disabled=false;if(relayLive(s))relaySchedule(s,100)}
+   };box.append(retry)
+  }return box
+ }
  box.append(el('small','Etkinleştirme, bu hesaba ait mevcut gönderileri ve son düzenlediğin aile kayıtlarını sunucuya aktarır.'),enable,pass,register,status);
  let busy=false;
  async function activate(first){
