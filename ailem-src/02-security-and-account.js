@@ -319,7 +319,7 @@ function profile(){view='profile';header();let panel=el('div',undefined,'profile
 function header(){
  if(view!=='assistant')assistantCancel();if(view!=='dhikr')flushDhikr();applyTheme();if(view!=='websites')cancelWebSearch();if(view!=='quran')cancelQuranRequest();if(!UTILITY_VIEWS.includes(view))cancelUtility();cancelRecording();app.replaceChildren();
  const h=el('header'),d=el('div');
- d.append(el('h1','🏡 Ailem 8.8.1'),el('div',user?'Merhaba, '+user:'Sadece ailemize özel'));h.append(d);
+ d.append(el('h1','🏡 Ailem 8.9.0'),el('div',user?'Merhaba, '+user:'Sadece ailemize özel'));h.append(d);
  if(user){
   const controls=el('div',undefined,'line'),home=el('button','Ana panel','secondary'),link=el('button','Bağlantı','secondary'),settings=el('button','Profil','secondary'),backup=el('button','Yedek','secondary'),exit=el('button','Kilitle','secondary');
   home.onclick=dashboard;link.onclick=pairPanel;settings.onclick=profile;backup.onclick=backupPanel;exit.onclick=lockVault;
