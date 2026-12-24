@@ -1,5 +1,5 @@
 // Web interface revisions and native package revisions are independent.
-const AILEM_WEB_VERSION='8.8.1';
+const AILEM_WEB_VERSION='8.9.0';
 const UPDATE_URL='https://ceydavatansever-sudo.github.io/Aile/ailem-updates.json';
 const ALT_SOURCE='https://ceydavatansever-sudo.github.io/Aile/ailem-altstore.json';
 const RELEASE_BASE='https://github.com/ceydavatansever-sudo/Aile/releases/download/';
