@@ -146,10 +146,22 @@ function url64(a){return b64(a).replace(/\+/g,'-').replace(/\//g,'_').replace(/=
 function fromURL64(s){if(!/^[A-Za-z0-9_-]+$/.test(s))throw Error('Davet geçersiz.');return unb64(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4))}
 function strongPassword(s){return typeof s==='string'&&s.length>=12&&s.length<=128&&!names.some(n=>n.toLocaleLowerCase('tr-TR')===s.toLocaleLowerCase('tr-TR'))&&!/^(.)\1+$/.test(s)}
 async function deriveVault(password,salt){const base=await crypto.subtle.importKey('raw',ENC.encode(password),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:KDF_ROUNDS,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
-async function seal(key,obj,aad){const iv=random(12),ct=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:ENC.encode(aad)},key,ENC.encode(JSON.stringify(obj)));return {iv:b64(iv),ct:b64(ct)}}
-async function unseal(key,obj,aad){if(!obj||typeof obj.ct!=='string'||obj.ct.length>230*1024*1024)throw Error('Şifreli veri geçersiz.');const iv=unb64(obj.iv);if(iv.length!==12)throw Error('Şifreli veri geçersiz.');return JSON.parse(DEC.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:ENC.encode(aad)},key,unb64(obj.ct))))}
+const VAULT_CT_LIMIT=230*1024*1024;
+function checkVaultSize(bytes,limit=VAULT_CT_LIMIT){
+ // AES-GCM appends a 16-byte tag; base64 includes padding.
+ if(!Number.isSafeInteger(bytes)||bytes<0||4*Math.ceil((bytes+16)/3)>limit)throw Error('Şifreli kasa boyut sınırına ulaştı. Önce yedek al; büyük medya kayıtlarını azalt. Önceki kayıt korunuyor.');
+}
+function checkVaultCiphertext(record){
+ if(!record||typeof record.ct!=='string'||record.ct.length>VAULT_CT_LIMIT)throw Error('Şifreli kasa boyut sınırı aşıldı. Önceki kayıt korunuyor.');
+}
+async function seal(key,obj,aad){
+ const plain=ENC.encode(JSON.stringify(obj));checkVaultSize(plain.length);
+ const iv=random(12),ct=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:ENC.encode(aad)},key,plain);
+ const sealed={iv:b64(iv),ct:b64(ct)};checkVaultCiphertext(sealed);return sealed
+}
+async function unseal(key,obj,aad){if(!obj||typeof obj.ct!=='string'||obj.ct.length>VAULT_CT_LIMIT)throw Error('Şifreli veri geçersiz.');const iv=unb64(obj.iv);if(iv.length!==12)throw Error('Şifreli veri geçersiz.');return JSON.parse(DEC.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:ENC.encode(aad)},key,unb64(obj.ct))))}
 function getRecord(id){return new Promise((resolve,reject)=>{const t=db.transaction('state','readonly'),r=t.objectStore('state').get(id);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);t.onabort=()=>reject(t.error)})}
-function writeRecord(record,expected,cleanup=false){return new Promise((resolve,reject)=>{const t=db.transaction('state','readwrite'),store=t.objectStore('state'),r=store.get(VAULT_ID);let problem;
+function writeRecord(record,expected,cleanup=false){checkVaultCiphertext(record);return new Promise((resolve,reject)=>{const t=db.transaction('state','readwrite'),store=t.objectStore('state'),r=store.get(VAULT_ID);let problem;
 r.onsuccess=()=>{try{if((r.result?.rev||0)!==expected)throw Error('Başka sekmede değişiklik var. Bu sekmeyi kapatıp yeniden aç.');store.put(record,VAULT_ID);if(cleanup)store.delete('ailem')}catch(e){problem=e;try{t.abort()}catch(_){}}};r.onerror=()=>{problem=r.error};t.oncomplete=resolve;t.onabort=t.onerror=()=>reject(problem||t.error||Error('Kasa kaydedilemedi.'))})}
 function configOK(c){return !!c&&typeof c==='object'&&typeof c.secret==='string'&&/^[a-f0-9]{32}$/.test(c.secret)&&c.roster&&c.identities&&names.every(n=>c.roster[n]?.kty==='EC'&&c.roster[n]?.crv==='P-256')&&Object.keys(c.identities).some(member)}
 // v2 envelope: a random data key is wrapped independently by password and recovery code.
@@ -178,9 +190,9 @@ async function commitMaterial(mat,expected,cleanup=false){
  const rev=expected+1,record={v:2,rev,...mat.meta,...await seal(mat.key,{data,config:vaultConfig},payloadAAD(mat.meta,rev))};
  await writeRecord(record,expected,cleanup);acceptMaterial(mat);vaultRev=rev
 }
-async function persistCurrent(key=vaultKey,salt=vaultSalt,cleanup=false){
+async function persistCurrent(key=vaultKey,salt=vaultSalt,cleanup=false,payload={data,config:vaultConfig}){
  if(!key||!vaultConfig)throw Error('Kasa kilitli.');const rev=vaultRev+1;
- const record=vaultMeta?{v:2,rev,...vaultMeta,...await seal(key,{data,config:vaultConfig},payloadAAD(vaultMeta,rev))}:{v:1,rev,salt,...await seal(key,{data,config:vaultConfig},'ailem-vault-61:'+rev+':'+salt)};
+ const record=vaultMeta?{v:2,rev,...vaultMeta,...await seal(key,payload,payloadAAD(vaultMeta,rev))}:{v:1,rev,salt,...await seal(key,payload,'ailem-vault-61:'+rev+':'+salt)};
  await writeRecord(record,vaultRev,cleanup);vaultRev=rev
 }
 function save(){const task=saving.catch(()=>{}).then(async()=>{if(!vaultKey||!vaultConfig)return false;try{await persistCurrent();storageOK=true;storageError='';return true}catch(e){storageOK=false;storageError=e.message||'Şifreli kayıt hatası.';return false}});saving=task;return task}
