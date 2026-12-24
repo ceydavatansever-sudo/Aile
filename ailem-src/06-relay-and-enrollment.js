@@ -19,6 +19,15 @@ async function relayContext(config,owner){
  const roster=Object.fromEntries(names.map(n=>{const j=config.roster[n];return [relaySlot(n),{kty:'EC',crv:'P-256',x:j.x,y:j.y,ext:true}]}));
  return {base,hmac,family,sig,roster,owner,actor:relaySlot(owner),config,abort:new AbortController(),busy:false}
 }
+function relayRetrySeconds(status,value){
+ return Number.isSafeInteger(value)&&value>=1&&value<=86400?value:status===507?300:60
+}
+function relayHttpError(status,result){
+ const message=status===429?'Sunucu istek sınırı · biraz sonra tekrar dene.':status===507?'Sunucu depolama kotası dolu · mesajlar cihazda bekliyor.':result?.error||'HTTP '+status;
+ const e=Error(message);e.status=status;
+ if(status===429||status===507)e.retryAfter=relayRetrySeconds(status,result?.retryAfter);
+ return e
+}
 async function relayRequest(s,path,extra,credential){
  if(s.abort.signal.aborted)throw Error('Oturum kapandı.');
  const raw=JSON.stringify(path==='/register'?extra:{family:s.family,actor:s.actor,ts:Date.now(),...extra});
@@ -31,7 +40,7 @@ async function relayRequest(s,path,extra,credential){
  try{
   const response=await fetch(RELAY_URL+path,{method:'POST',headers,body:raw,signal:control.signal,cache:'no-store',credentials:'omit',redirect:'error'});
   const result=await response.json();
-  if(!response.ok){const e=Error(result.error||'HTTP '+response.status);e.status=response.status;throw e}
+  if(!response.ok)throw relayHttpError(response.status,result)
   return result
  }finally{clearTimeout(timeout);s.abort.signal.removeEventListener('abort',stop)}
 }
@@ -285,14 +294,21 @@ async function relayTick(s=relaySession){
  try{
   const a=relayAccount(s);
   let more=false,outgoing=false,downloadError=null,uploadError=null;
-  try{more=await relayDownload(s,a)}catch(e){downloadError=e}
+  if(!(s.downloadAfter>Date.now())){
+   try{more=await relayDownload(s,a);s.downloadAfter=0}catch(e){downloadError=e;if(e.status===429)s.downloadAfter=Date.now()+relayRetrySeconds(e.status,e.retryAfter)*1000}
+  }
   if(!relayLive(s))return;
   // A stalled download must not prevent already-saved outgoing messages.
-  try{outgoing=await relayUpload(s,a)}catch(e){uploadError=e}
+  if(!(s.uploadAfter>Date.now())){
+   try{outgoing=await relayUpload(s,a);s.uploadAfter=0;s.uploadPause=''}catch(e){
+    uploadError=e;
+    if(e.status===429||e.status===507){s.uploadAfter=Date.now()+relayRetrySeconds(e.status,e.retryAfter)*1000;s.uploadPause=e.status===507?'depolama kotası':'istek sınırı'}
+   }
+  }
   if(!relayLive(s))return;
   if(downloadError||uploadError)throw downloadError||uploadError;
-  const info=relayQuarantineInfo(a);
-  relayStatus(s,'Sunucu bağlı · şifreli eşitleme'+(more||outgoing?' sürüyor':' tamamlandı')+(info.count?' · '+info.count+' paket karantinada':'')+(info.replay?' · geçmiş doğrulanıyor':''));
+  const info=relayQuarantineInfo(a),paused=s.uploadAfter>Date.now()||s.downloadAfter>Date.now();
+  relayStatus(s,'Sunucu bağlı · şifreli eşitleme'+(more||outgoing||paused?' sürüyor':' tamamlandı')+(info.count?' · '+info.count+' paket karantinada':'')+(info.replay?' · geçmiş doğrulanıyor':'')+(s.downloadAfter>Date.now()?' · indirme istek sınırı nedeniyle bekliyor':'')+(s.uploadAfter>Date.now()?' · gönderim '+s.uploadPause+' nedeniyle bekliyor':''));
   if(more||outgoing)delay=1000
  }catch(e){
   if(relayLive(s)){relayStatus(s,e.status===401?'Aile kaydı gerekli · Bağlantı bölümünü aç':e.message==='Failed to fetch'?'Sunucuya ulaşılamadı · yeniden denenecek':'Eşitleme bekliyor · '+e.message);delay=e.status===401?30000:RELAY_POLL}
@@ -316,6 +332,19 @@ function relayPanel(){
  box.append(el('h3','Mesaj sunucusu'),el('p','Karşı cihaz kapalı olsa da şifreli mesajlar sunucuda bekler.'));
  if(vaultConfig?.relay8?.enabled){
   box.append(el('small','Bu cihazda sunucu eşitlemesi etkin.'),status);
+  const security=el('small','Sunucu güvenlik durumu kontrol ediliyor…','panel-help');box.append(security);
+  joinFetch('/health').then(async info=>{
+   if(info.securityProtocol===1&&info.ready===true&&info.security?.storageQuota===true&&info.security?.sensitiveRateLimit===true){
+    security.textContent='8.9 sunucu kotaları ve giriş koruması etkin.'+(info.security.edgeRateLimit===true?' Trafik sınırlaması etkin.':' Genel trafik sınırlaması henüz yapılandırılmadı.');
+    const s=relaySession;if(!s||!relayLive(s))return;
+    try{
+     const q=await relayRequest(s,'/quota',{});if(!relayLive(s))return;
+     const valid=v=>Number.isSafeInteger(v?.bytes)&&v.bytes>=0&&Number.isSafeInteger(v?.byteLimit)&&v.byteLimit>0;
+     const mib=n=>(n/(1024*1024)).toLocaleString('tr-TR',{maximumFractionDigits:2});
+     if(valid(q.actor)&&valid(q.family))box.append(el('p','Şifreli sunucu verisi: hesabın '+mib(q.actor.bytes)+' / '+mib(q.actor.byteLimit)+' MiB · aile '+mib(q.family.bytes)+' / '+mib(q.family.byteLimit)+' MiB.','panel-help'))
+    }catch{} // No quota estimate is shown without an authenticated response.
+   }else security.textContent='8.9 sunucu güvenlik güncellemesi henüz etkin değil.';
+  }).catch(()=>{security.textContent='Sunucu güvenlik durumu doğrulanamadı.'});
   const session=relaySession,account=session&&relayLive(session)?relayAccount(session):vaultConfig.relay8.accounts?.[user],info=account?relayQuarantineInfo(account):null;
   if(info&&(info.count||info.replay)){
    if(info.replay)box.append(el('p','Geçmiş paketlerin yeniden doğrulaması sürüyor; önceki tespit: '+info.replay.previousCount+'. Kesinti olursa kaldığı yerden devam eder.','panel-help'));
@@ -380,7 +409,7 @@ async function joinFetch(path,body){
   if(body){options.headers={'content-type':'application/json'};options.body=JSON.stringify(body)}
   const r=await fetch(RELAY_URL+path,options);
   const result=await r.json();
-  if(!r.ok){const e=Error(r.status===403?'Ortak aile şifresi yanlış.':r.status===404?'Sunucu henüz 8.1’e güncellenmedi.':'Sunucu bağlantısı kurulamadı.');e.status=r.status;throw e}
+  if(!r.ok){if(r.status===429||r.status===507)throw relayHttpError(r.status,result);const e=Error(r.status===403?'Ortak aile şifresi yanlış.':r.status===404?'Sunucu henüz 8.1’e güncellenmedi.':'Sunucu bağlantısı kurulamadı.');e.status=r.status;throw e}
   return result
  }finally{clearTimeout(timeout)}
 }
