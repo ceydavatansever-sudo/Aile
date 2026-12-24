@@ -307,6 +307,7 @@ function startCallLoop(s){
  stopCallLoop();callInstance=callID();const epoch=callPollEpoch;
  const poll=async()=>{
    if(epoch!==callPollEpoch||!relayLive(s))return;
+   let nextDelay=document.hidden?12000:3500;
    try{
     const r=await relayRequest(s,'/call-list',{after:callCursor});
     if(epoch!==callPollEpoch||!relayLive(s))return;
@@ -323,8 +324,8 @@ function startCallLoop(s){
        await handleCallSignal(s,relayName(p.actor),o);
       }catch{}
     }
-   }catch(e){if(epoch!==callPollEpoch)return;if(e.status===404){callAvailable=false;return}}
-   if(epoch===callPollEpoch&&relayLive(s))callPollTimer=setTimeout(poll,document.hidden?12000:3500)
+   }catch(e){if(epoch!==callPollEpoch)return;if(e.status===404){callAvailable=false;return}if(e.status===429)nextDelay=Math.max(nextDelay,relayRetrySeconds(e.status,e.retryAfter)*1000)}
+   if(epoch===callPollEpoch&&relayLive(s))callPollTimer=setTimeout(poll,nextDelay)
  };
  poll()
 }
