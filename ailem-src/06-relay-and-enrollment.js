@@ -121,6 +121,48 @@ function relayQuarantine(a){
  const q=a.quarantine;
  return Array.isArray(q)?q.filter(x=>x&&Number.isSafeInteger(x.seq)&&x.seq>0&&relayHex(x.id)&&typeof x.reason==='string').slice(0,RELAY_QUARANTINE_LIMIT):[]
 }
+function relayQuarantineOverflow(a){
+ const o=a.quarantineOverflow;
+ return o&&Number.isSafeInteger(o.count)&&o.count>0&&Number.isSafeInteger(o.firstSeq)&&o.firstSeq>0&&Number.isSafeInteger(o.lastSeq)&&o.lastSeq>=o.firstSeq?{count:o.count,firstSeq:o.firstSeq,lastSeq:o.lastSeq}:{count:0,firstSeq:0,lastSeq:0}
+}
+function relayQuarantineReplay(a){
+ const r=a.quarantineReplay;
+ return r&&Number.isSafeInteger(r.from)&&r.from>=0&&Number.isSafeInteger(r.through)&&r.through>r.from&&Number.isSafeInteger(r.previousCount)&&r.previousCount>0?{from:r.from,through:r.through,previousCount:r.previousCount}:null
+}
+function relayQuarantineInfo(a){
+ const detail=relayQuarantine(a),overflow=relayQuarantineOverflow(a),replay=relayQuarantineReplay(a);
+ const seqs=detail.map(x=>x.seq);if(overflow.count)seqs.push(overflow.firstSeq,overflow.lastSeq);
+ return {detail,overflow,replay,count:Math.min(Number.MAX_SAFE_INTEGER,detail.length+overflow.count),first:seqs.length?Math.min(...seqs):0,last:seqs.length?Math.max(...seqs):0}
+}
+function relayWithAccount(s,a,fields){
+ const cfg=s.config.relay8;
+ return {...s.config,relay8:{...cfg,accounts:{...cfg.accounts,[s.owner]:{...a,...fields}}}}
+}
+// A retry rebuilds the bounded details and exact forward-scan count, not just
+// the retained sample. The durable replay marker survives restart and makes
+// incomplete revalidation visible. No server packet is deleted.
+function relayRetryQuarantine(s,a){
+ const task=saving.catch(()=>{}).then(async()=>{
+  if(!relayLive(s))return false;
+  const info=relayQuarantineInfo(a);if(!info.count||info.replay)return false;
+  const from=Math.min(a.cursor,info.first-1),through=Math.max(a.cursor,info.last);
+  const fields={cursor:from,quarantine:[],quarantineOverflow:{count:0,firstSeq:0,lastSeq:0},quarantineReplay:{from,through,previousCount:info.count}};
+  try{await persistCurrent(vaultKey,vaultSalt,false,{data,config:relayWithAccount(s,a,fields)});storageOK=true;storageError=''}
+  catch(e){storageOK=false;storageError=e.message||'Şifreli kayıt hatası.';throw e}
+  Object.assign(a,fields);s.badPart=null;return true
+ });
+ saving=task.catch(()=>{});return task
+}
+// A successful response containing an explicitly corrupt chunk or the exact
+// immutable-part-not-found response must recur three times for this part.
+// Unexpected response shapes and generic HTTP/network failures never qualify.
+function relayPartFailure(s,tag,kind,message,retryError=null){
+ const last=s.badPart;
+ s.badPart={tag,kind,count:last?.tag===tag&&last.kind===kind?last.count+1:1};
+ if(s.badPart.count>=3){s.badPart=null;throw new RelayInvalidPacket(message+' (üç doğrulama).')}
+ throw retryError||Error(message+' · yeniden denenecek.')
+}
+function relayPartClear(s,tag){if(s.badPart?.tag===tag)s.badPart=null}
 // Build and persist a separate snapshot in the existing serialized save queue.
 // The cursor and quarantine are stored in the SAME encrypted record as messages.
 // No cursor advances, notifications, or in-memory incoming changes on write failure.
@@ -128,7 +170,7 @@ function relayCommitDownload(s,a,entries,oldCursor){
  if(!entries.length)return Promise.resolve({changed:false,received:[]});
  const task=saving.catch(()=>{}).then(async()=>{
   if(!relayLive(s)||a.cursor!==oldCursor)return null;
-  const snapshot=mergeData(freshData(),data),q=relayQuarantine(a),valid=[];
+  const snapshot=mergeData(freshData(),data),q=relayQuarantine(a),overflow=relayQuarantineOverflow(a),replay=relayQuarantineReplay(a),valid=[];
   let cursor=oldCursor,changed=false;
   for(const entry of entries){
    let reason=entry.reason;
@@ -138,8 +180,14 @@ function relayCommitDownload(s,a,entries,oldCursor){
    }
    if(reason){
     if(!q.some(x=>x.seq===entry.seq&&x.id===entry.id)){
-     if(q.length>=RELAY_QUARANTINE_LIMIT)throw Error('Paket karantinası dolu. Bağlantı bölümünden tekrar dene.');
-     q.push({seq:entry.seq,id:entry.id,reason:reason.slice(0,100)})
+     if(q.length<RELAY_QUARANTINE_LIMIT)q.push({seq:entry.seq,id:entry.id,reason:reason.slice(0,100)});
+     else{
+      // Forward cursor is strictly increasing: one count per new quarantine
+      // record. Explicit retry starts a fresh count from the earliest record.
+      overflow.count=Math.min(Number.MAX_SAFE_INTEGER,overflow.count+1);
+      if(!overflow.firstSeq)overflow.firstSeq=entry.seq;
+      overflow.lastSeq=entry.seq
+     }
     }
    }else{
     const index=q.findIndex(x=>x.seq===entry.seq&&x.id===entry.id);if(index>=0)q.splice(index,1)
@@ -147,7 +195,7 @@ function relayCommitDownload(s,a,entries,oldCursor){
    cursor=entry.seq
   }
   if(cursor===oldCursor)return {changed:false,received:[]};
-  const cfg=s.config.relay8,config={...s.config,relay8:{...cfg,accounts:{...cfg.accounts,[s.owner]:{...a,cursor,quarantine:q}}}};
+  const fields={cursor,quarantine:q,quarantineOverflow:overflow,quarantineReplay:replay&&cursor<replay.through?replay:null},config=relayWithAccount(s,a,fields);
   try{await persistCurrent(vaultKey,vaultSalt,false,{data:snapshot,config});storageOK=true;storageError=''}
   catch(e){storageOK=false;storageError=e.message||'Şifreli kayıt hatası.';throw e}
   // Other UI actions can queue writes while encryption is underway; merge only
@@ -159,7 +207,7 @@ function relayCommitDownload(s,a,entries,oldCursor){
     throw Error('Eşitleme çakışması · yeniden denenecek.')
    }
   }
-  a.cursor=cursor;a.quarantine=q;
+  Object.assign(a,fields);
   return {changed,received}
  });
  saving=task.catch(()=>{});return task
@@ -180,20 +228,20 @@ async function relayDownload(s,a){
   const actor=relayName(p.actor),chunks=[];
   try{
    for(let i=0;i<p.parts;i++){
-    let part;
+    const tag=p.seq+':'+p.id+':'+i;let part;
     try{part=await relayRequest(s,'/part',{seq:p.seq,part:i})}
     catch(e){
-     // An explicit immutable inbox part-not-found may indicate a damaged
-     // server record. Retry twice first (never classify a generic 404/5xx).
-     if(e.status===404&&e.message==='packet-not-found'){
-      const tag=p.seq+':'+p.id+':'+i,last=s.missingPart;
-      s.missingPart={tag,count:last?.tag===tag?last.count+1:1};
-      if(s.missingPart.count>=3){s.missingPart=null;throw new RelayInvalidPacket('Sunucu paket parçası üç kez bulunamadı.')}
-     }
-     throw e
+     if(e.status===404&&e.message==='packet-not-found')relayPartFailure(s,tag,'missing','Sunucu paket parçası bulunamadı',e);
+     // Any other transport error resets a previous confirmation attempt.
+     s.badPart=null;throw e
     }
-    if(s.missingPart?.tag===p.seq+':'+p.id+':'+i)s.missingPart=null;
-    const chunk=part?.chunk;if(typeof chunk!=='string'||chunk.length>RELAY_CHUNK||!chunk.length)throw Error('Eksik sunucu paketi.');chunks.push(chunk)
+    if(!part||typeof part!=='object'||!own(part,'chunk')){s.badPart=null;throw Error('Geçersiz sunucu paket yanıtı.')}
+    const chunk=part.chunk;
+    if(typeof chunk!=='string')relayPartFailure(s,tag,'type','Sunucu paket parçası veri türü geçersiz');
+    if(!chunk.length)relayPartFailure(s,tag,'empty','Sunucu paket parçası boş');
+    if(chunk.length>RELAY_CHUNK)relayPartFailure(s,tag,'size','Sunucu paket parçası boyutu geçersiz');
+    if(!/^[A-Za-z0-9+/=]+$/.test(chunk))relayPartFailure(s,tag,'format','Sunucu paket parçası biçimi geçersiz');
+    relayPartClear(s,tag);chunks.push(chunk)
    }
    const obj=await relayDecrypt(s,p.actor,p.id,chunks.join(''));
    entries.push({seq:p.seq,id:p.id,actor,obj})
@@ -243,8 +291,8 @@ async function relayTick(s=relaySession){
   try{outgoing=await relayUpload(s,a)}catch(e){uploadError=e}
   if(!relayLive(s))return;
   if(downloadError||uploadError)throw downloadError||uploadError;
-  const quarantined=relayQuarantine(a).length;
-  relayStatus(s,'Sunucu bağlı · şifreli eşitleme'+(more||outgoing?' sürüyor':' tamamlandı')+(quarantined?' · '+quarantined+' paket karantinada':''));
+  const info=relayQuarantineInfo(a);
+  relayStatus(s,'Sunucu bağlı · şifreli eşitleme'+(more||outgoing?' sürüyor':' tamamlandı')+(info.count?' · '+info.count+' paket karantinada':'')+(info.replay?' · geçmiş doğrulanıyor':''));
   if(more||outgoing)delay=1000
  }catch(e){
   if(relayLive(s)){relayStatus(s,e.status===401?'Aile kaydı gerekli · Bağlantı bölümünü aç':e.message==='Failed to fetch'?'Sunucuya ulaşılamadı · yeniden denenecek':'Eşitleme bekliyor · '+e.message);delay=e.status===401?30000:RELAY_POLL}
@@ -268,19 +316,19 @@ function relayPanel(){
  box.append(el('h3','Mesaj sunucusu'),el('p','Karşı cihaz kapalı olsa da şifreli mesajlar sunucuda bekler.'));
  if(vaultConfig?.relay8?.enabled){
   box.append(el('small','Bu cihazda sunucu eşitlemesi etkin.'),status);
-  const session=relaySession,account=session&&relayLive(session)?relayAccount(session):vaultConfig.relay8.accounts?.[user],q=account?relayQuarantine(account):[];
-  if(q.length){
-   box.append(el('p',q.length+' doğrulanamayan paket karantinada. Sunucudaki kayıtlar silinmedi. Diğer geçerli mesajlar işlenebilir.','panel-help'));
-   const retry=el('button','Karantinadaki paketleri tekrar dene','secondary');retry.type='button';
+  const session=relaySession,account=session&&relayLive(session)?relayAccount(session):vaultConfig.relay8.accounts?.[user],info=account?relayQuarantineInfo(account):null;
+  if(info&&(info.count||info.replay)){
+   if(info.replay)box.append(el('p','Geçmiş paketlerin yeniden doğrulaması sürüyor; önceki tespit: '+info.replay.previousCount+'. Kesinti olursa kaldığı yerden devam eder.','panel-help'));
+   if(info.count)box.append(el('p',info.count+' doğrulanamayan paket karantinada. '+info.detail.length+' ayrıntılı kayıt tutuluyor'+(info.overflow.count?', kalan '+info.overflow.count+' paket özet olarak sayıldı':'')+'. Sunucudaki kayıtlar silinmedi. Diğer geçerli mesajlar işlenebilir.','panel-help'));
+   const retry=el('button',info.replay?'Geçmiş doğrulaması sürüyor':'Karantinadaki paketleri tekrar dene','secondary');retry.type='button';retry.disabled=!!info.replay;
    retry.onclick=async()=>{
     const s=relaySession;if(!s||!relayLive(s)||s.busy){status.textContent='Eşitleme devam ediyor. Biraz sonra tekrar dene.';return}
-    const a=relayAccount(s),pending=relayQuarantine(a);if(!pending.length)return;
-    if(!confirm('Karantinadaki ilk kayıttan itibaren sunucu geçmişi tekrar doğrulansın mı? Mevcut mesajlar silinmez.'))return;
-    s.busy=true;retry.disabled=true;const before=a.cursor;a.cursor=Math.min(before,Math.min(...pending.map(x=>x.seq))-1);
-    try{if(!await save()){a.cursor=before;throw Error(storageError||'Eşitleme konumu kaydedilemedi.')}
-     status.textContent='Yeniden doğrulama başlatıldı. Geçersiz kalan paketler karantinada tutulacak.'
-    }catch(e){status.textContent=e.message}
-    finally{s.busy=false;retry.disabled=false;if(relayLive(s))relaySchedule(s,100)}
+    const a=relayAccount(s),pending=relayQuarantineInfo(a);if(!pending.count||pending.replay)return;
+    if(!confirm('Karantinadaki en eski kayıttan itibaren sunucu geçmişi tekrar doğrulansın mı? Mevcut mesajlar silinmez.'))return;
+    s.busy=true;retry.disabled=true;
+    try{if(await relayRetryQuarantine(s,a))status.textContent='Yeniden doğrulama başlatıldı; geçersiz kalan paketler tekrar sayılacak.'}
+    catch(e){status.textContent=e.message}
+    finally{s.busy=false;retry.disabled=!!relayQuarantineReplay(a);if(relayLive(s))relaySchedule(s,100)}
    };box.append(retry)
   }return box
  }
