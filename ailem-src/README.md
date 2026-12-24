@@ -1,4 +1,4 @@
-# Ailem 8.7 source layout
+# Ailem 8.8 source layout
 
 The published compatibility entry point remains `../Ailem_8_3.html`. The ordered source components are the maintainable source of truth for the generated single-file build. They share the existing global application scope intentionally; they are not isolated ES modules yet. This keeps current Android, iOS and Windows loaders and existing IndexedDB records compatible.
 
@@ -18,3 +18,10 @@ The published compatibility entry point remains `../Ailem_8_3.html`. The ordered
 Build from the repository root with `python3 ailem-src/build.py`. Check the exact published file with `python3 ailem-src/build.py --check`. Run `node ailem-src/security-test.cjs` for new security and compatibility tests.
 
 8.7 uses the current encrypted vault format, relay protocol, account identifiers and native package versions. Device security preferences live in the existing encrypted configuration, never in messages or server synchronization. The optional re-lock is an unattended-session protection, not per-account encryption or a change to the shared family password. The cooldown is local app friction, not server or offline brute-force protection. Device feature detection is not a physical hardware test.
+
+## 8.8 data-integrity update
+
+- A single AES-GCM/base64 ciphertext size boundary is enforced before encryption and before opening the write transaction. The previous vault stays intact if a new record would exceed the reader's limit.
+- Downloaded records and cursor/quarantine metadata are persisted together in the serialized encrypted write queue. Only validated records can change messages. Confirmed malformed/authentication-failed payloads are quarantined (up to 100 entries per account/device); transient transport failures are retried without skipping the cursor. Outgoing uploads are attempted independently. Connection > relay panel allows replay from the first quarantined packet; no server records are deleted.
+- Account and cryptographic key formats, server API, and native packages remain unchanged. This does not provide per-member cryptographic isolation, shared-password rotation, per-user quota, or device revocation.
+- Run `node server/integration-test.mjs` (Node 22.13+ with node:sqlite) against the current nine source files and the unmodified 8.3 Worker/schema under an isolated in-memory database. This is not deployment or a real-device hardware test.
