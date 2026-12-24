@@ -2,7 +2,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import worker from './worker-8-3.mjs';
+const {default:worker}=await import(process.argv.includes('--worker-89')?'./worker-8-9.mjs':'./worker-8-3.mjs');
 const sqlite=new DatabaseSync(':memory:');
 sqlite.exec('PRAGMA foreign_keys=ON;'+readFileSync(new URL('./schema.sql',import.meta.url),'utf8'));
 class Statement{constructor(sql,args=[]){this.sql=sql;this.args=args}bind(...args){return new Statement(this.sql,args)}async run(){return sqlite.prepare(this.sql).run(...this.args)}async first(){return sqlite.prepare(this.sql).get(...this.args)}async all(){return {results:sqlite.prepare(this.sql).all(...this.args)}}}
@@ -274,3 +274,17 @@ assert.equal(bob.run('relayAccount(relaySession).cursor'),retryRow.seq);
 assert.equal(bob.run("data.messages.filter(m=>m.body==='healthy after transient responses').length"),1);
 assert.equal(bob.run('relayQuarantineInfo(relayAccount(relaySession)).count'),savedCount);
 console.log('PASS: generic 404/503, timeout, malformed response and intermittent empty response cannot falsely quarantine a valid packet.');
+
+// 8.9 client: a quota/rate response pauses only the affected direction,
+// incoming messages and existing encrypted records remain untouched.
+bob.run("var realDownload89=relayDownload,realUpload89=relayUpload;globalThis.downCalls=0;globalThis.upCalls=0;relayDownload=async()=>{downCalls++;return false};relayUpload=async()=>{upCalls++;throw relayHttpError(507,{error:'storage-quota',retryAfter:300})};relaySession.uploadAfter=0;relaySession.downloadAfter=0");
+const messageCount=bob.run('data.messages.length');
+await bob.run('relayTick(relaySession)');assert.equal(bob.run('upCalls'),1);assert.equal(bob.run('downCalls'),1);
+assert(bob.run('relaySession.uploadAfter>Date.now()+290000'));
+await bob.run('relayTick(relaySession)');assert.equal(bob.run('upCalls'),1);assert.equal(bob.run('downCalls'),2);
+bob.run("relaySession.uploadAfter=Date.now()-1;relayUpload=async()=>{upCalls++;return false};relayDownload=async()=>{downCalls++;throw relayHttpError(429,{retryAfter:60})}");
+await bob.run('relayTick(relaySession)');assert.equal(bob.run('upCalls'),2);assert.equal(bob.run('downCalls'),3);
+await bob.run('relayTick(relaySession)');assert.equal(bob.run('upCalls'),3);assert.equal(bob.run('downCalls'),3);
+assert.equal(bob.run('data.messages.length'),messageCount);
+bob.run("relayDownload=realDownload89;relayUpload=realUpload89;relaySession.downloadAfter=0;relaySession.uploadAfter=0");
+console.log('PASS: client respects quota and Retry-After without blocking independent sync or deleting local data.');
