@@ -35,8 +35,18 @@ function makeContext(){
  // Actual WebCrypto legacy vault functions, unchanged encoding/layout.
  const start=main.indexOf('const VAULT_ID='),end=main.indexOf('async function loadLegacy');
  const cr=vm.createContext({crypto:webcrypto,TextEncoder,TextDecoder,btoa,atob,console,Date,dict:()=>({}),names:['A'],member:n=>n==='A',normalizeData:d=>d,hex:a=>Buffer.from(a).toString('hex')});
- vm.runInContext(main.slice(start,end)+'\nthis.api={deriveVault,seal,b64,readVault,makeVaultMaterial};',cr);
- const cv=cr.api,oldConfig={secret:'a'.repeat(32),roster:{A:{kty:'EC',crv:'P-256'}},identities:{A:{}}},data={messages:[{id:'test-message',text:'test payload'}]};
+ vm.runInContext(main.slice(start,end)+'\nthis.api={deriveVault,seal,b64,readVault,makeVaultMaterial,checkVaultSize};',cr);
+ const cv=cr.api;
+ assert.doesNotThrow(()=>cv.checkVaultSize(32,64));assert.throws(()=>cv.checkVaultSize(33,64),/boyut sınırı/);
+ // Exercise the real seal/write guards at a small deterministic boundary.
+ const small=vm.createContext({crypto:webcrypto,TextEncoder,TextDecoder,btoa,atob,console,Date,db:{transaction(){throw Error('DB must not be opened for an oversized record')}}});
+ vm.runInContext(main.slice(start,end).replace('VAULT_CT_LIMIT=230*1024*1024','VAULT_CT_LIMIT=64')+'\nthis.api={seal,masterKey,writeRecord};',small);
+ const smallKey=await small.api.masterKey(new Uint8Array(32));
+ const exact=await small.api.seal(smallKey,'x'.repeat(30),'test');assert.equal(exact.ct.length,64);
+ await assert.rejects(small.api.seal(smallKey,'x'.repeat(31),'test'),/boyut sınırı/);
+ assert.throws(()=>small.api.writeRecord({ct:'a'.repeat(68)},0),/boyut sınırı/);
+ console.log('PASS: AES-GCM + base64 byte boundary; oversized record rejected before opening database.');
+ const oldConfig={secret:'a'.repeat(32),roster:{A:{kty:'EC',crv:'P-256'}},identities:{A:{}}},data={messages:[{id:'test-message',text:'test payload'}]};
  const salt=webcrypto.getRandomValues(new Uint8Array(16)),encoded=cv.b64(salt),k=await cv.deriveVault('unit-test-password',salt),r={v:1,rev:1,salt:encoded,...await cv.seal(k,{config:oldConfig,data},'ailem-vault-61:1:'+encoded)};
  const opened=await cv.readVault(r,'unit-test-password');assert.equal(opened.data.messages[0].id,'test-message');await assert.rejects(cv.readVault(r,'wrong-password'));
  // Version 2 vault metadata and recovery wrapping still works; optional setting survives encryption and readback.
