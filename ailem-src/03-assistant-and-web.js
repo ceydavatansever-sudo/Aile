@@ -327,7 +327,22 @@ function makeWebSearch(sites){
  return box
 }
 
+function nativeBrowserAvailable(){
+ const n=window.__ailemNative;return !!n&&n.browser===1&&['windows','android'].includes(n.platform)
+}
+function openNativeBrowserPanel(){
+ if(!user||!vaultKey)return login();cancelWebSearch();view='websites';header();
+ const panel=el('div',undefined,'family-section'),box=el('div',undefined,'web-search-box');
+ const launch=el('a','🌐  Ailem Browser’ı aç','web-card');launch.href='https://ceydavatansever-sudo.github.io/Aile/browser-native';
+ launch.setAttribute('aria-label','Ailem Browser’ı aç');
+ panel.append(sectionTop('🌐','Ailem Browser'),box);
+ box.append(el('h3','İnternette gezin'),el('p','Adres yaz, ara ve sekmeler arasında geçiş yap. Tarayıcı, aile kasasından ayrı oturum kullanır.','panel-help'),launch);
+ const saved=Array.isArray(vaultConfig.webLinks?.[user])?vaultConfig.webLinks[user].filter(x=>x&&typeof x.name==='string'&&safeWebsite(x.url)).slice(0,40):[];
+ if(saved.length){const list=el('div',undefined,'web-list');panel.append(el('h3','Önceki favorilerin'),list);for(const item of saved)list.append(externalLink(item.name,safeWebsite(item.url),'web-card'));}
+ app.append(panel);footer()
+}
 function websitesPanel(){
+ if(nativeBrowserAvailable())return openNativeBrowserPanel();
  if(!user||!vaultKey)return login();cancelWebSearch();view='websites';header();const owner=user,config=vaultConfig,panel=el('div',undefined,'family-section'),grid=el('div',undefined,'web-grid'),status=el('p','','panel-status');status.setAttribute('role','status');
  const built=[['Google','https://www.google.com/','🌐'],['YouTube','https://www.youtube.com/','▶']];
  for(const [name,url,icon] of built){const a=externalLink('',url,'web-card');a.append(el('span',icon,'web-icon'),el('strong',name),el('small','Yeni sekmede aç'));grid.append(a)}

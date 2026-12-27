@@ -277,7 +277,7 @@ function dashboard(){
   {id:'security',icon:'🛡️',name:'Güvenlik',sub:'Otomatik kilit ve hesap koruması',act:securityPanel},
   {id:'notifications',icon:'🔔',name:'Bildirimler',sub:'Okunmamış mesajlar ve bildirim ayarı',act:notificationsPanel},
   {id:'assistant',icon:'✦',name:'Ailem Asistanı',sub:'Gemini ile görev, takvim, alışveriş, oylama',act:assistantPanel},
-  {id:'websites',icon:'🌐',name:'Web siteleri',sub:'Favori bağlantıların',act:websitesPanel},
+  {id:'websites',icon:'🌐',name:nativeBrowserAvailable()?'Ailem Browser':'Web siteleri',sub:nativeBrowserAvailable()?'İnternette gezin':'Favori bağlantıların',act:websitesPanel},
   {id:'quran',icon:'📖',name:'Kur’an-ı Kerim',sub:'Sureleri oku ve kaldığın yeri kaydet',act:quranPanel},
   {id:'prayer',icon:'🕌',name:'Namaz vakitleri',sub:'Günlük namaz saatleri',act:()=>utilityPanel('prayer')},
   {id:'weather',icon:'🌤️',name:'Hava durumu',sub:'Şu an ve 5 günlük tahmin',act:()=>utilityPanel('weather')},
@@ -310,7 +310,7 @@ function dashboard(){
    if(id==='security'){stat.textContent=securityPrefs().minutes+' dk otomatik kilit';continue}
    if(id==='members'){stat.textContent=names.length+' kişi';continue}
    if(id==='assistant'){stat.textContent=relaySettings()?'Bağlantı kayıtlı':'Bağlantıyı ayarla';continue}
-   if(id==='websites'){stat.textContent='Siteleri aç';continue}
+   if(id==='websites'){stat.textContent=nativeBrowserAvailable()?'Tarayıcıyı aç':'Siteleri aç';continue}
    if(id==='quran'){const b=quranBookmark(user);stat.textContent=b?QURAN_NAMES[b.surah-1]+' '+b.ayah:'114 sure';continue}
    if(UTILITY_VIEWS.includes(id)){stat.textContent=panelPlace().name.split(',')[0];continue}
    if(id==='games'){stat.textContent=sharedItems().filter(x=>['game','connect4'].includes(x.kind)&&!x.done&&[x.author,x.assigned].includes(user)).length+' açık oyun';continue}
