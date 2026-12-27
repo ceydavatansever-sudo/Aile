@@ -1,0 +1,27 @@
+name: Publish Ailem Browser Windows update
+on:
+  push:
+    branches: [ailem-browser-windows-update]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Publish verified Windows pilot under the updater's release naming convention
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          src=ailem-browser-v8.9.1-pilot
+          tag=ailem-v8.9.1-pilot
+          old=Ailem_Browser_8_9_1_Windows_Pilot.exe
+          new=Ailem_8_9_1_Windows_Pilot.exe
+          gh release download "$src" --repo "$GITHUB_REPOSITORY" --pattern "$old"
+          echo "04d36d78d12c9f171cd996a98c8a71e6f6cf8a4b0888cf64f2f532fe6f6fc746  $old" | sha256sum -c -
+          test "$(stat -c%s "$old")" = 52232954
+          mv "$old" "$new"
+          sha256sum "$new" > SHA256SUMS.txt
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target a382966d0856a2c1a3d3a7ea14442de72286d105 --prerelease --title "Ailem 8.9.1 Windows Browser Pilot" --notes "Same verified Windows x64 unsigned pilot binary as ailem-browser-v8.9.1-pilot, published under the existing updater convention. Close the old application before opening the new EXE. Android and iOS in-place packages are unchanged. Real-device testing is still required." "$new" SHA256SUMS.txt
