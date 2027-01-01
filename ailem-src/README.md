@@ -36,3 +36,10 @@ Build from the repository root with `python3 ailem-src/build.py`. Check the exac
 ## 8.9.0 Worker security update
 
 The web build is backward compatible with the 8.3 Worker. It displays actual server security capabilities in Connection, and respects rate-limit or storage-quota retry windows independently for uploads/downloads. Deploy the separate `server/worker-8-9.mjs` to Cloudflare for server-side protection; see `server/README-8-9.md` for configuration, migration, rollback and reproducible test steps. The source update alone does not activate live quotas.
+
+## 8.9.2 application maintenance
+
+- Web update checks expire after 12 seconds, bound received manifest data, ignore superseded/closed panels, and expose check/retry status. Existing exact release URL allowlist and native package versions are unchanged.
+- Connection panel shows the last completed sync in the current session and offers a rate-limited manual sync that respects pending server retry windows and active sync work. No new server calls while offline.
+- Web header/title are derived from the web version constant.
+- Run `node ailem-src/maintenance-test.cjs` for update and sync regression coverage.

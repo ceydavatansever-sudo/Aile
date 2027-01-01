@@ -1,9 +1,10 @@
 // Web interface revisions and native package revisions are independent.
-const AILEM_WEB_VERSION='8.9.0';
+const AILEM_WEB_VERSION='8.9.2';
 const UPDATE_URL='https://ceydavatansever-sudo.github.io/Aile/ailem-updates.json';
 const ALT_SOURCE='https://ceydavatansever-sudo.github.io/Aile/ailem-altstore.json';
 const RELEASE_BASE='https://github.com/ceydavatansever-sudo/Aile/releases/download/';
-let updateNotified=false,updateInFlight=null,webRefreshBusy=false;
+const UPDATE_TIMEOUT=12000,UPDATE_MAX_BYTES=12000;
+let updateNotified=false,updateInFlight=null,webRefreshBusy=false,updateCheckSerial=0;
 function versionParts(v){if(typeof v!=='string'||!/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(v))return null;return v.split('.').map(Number)}
 function newerVersion(a,b){const x=versionParts(a),y=versionParts(b);if(!x||!y)return false;for(let i=0;i<3;i++)if(x[i]!==y[i])return x[i]>y[i];return false}
 function nativeInfo(){
@@ -22,14 +23,38 @@ function interpretUpdate(manifest,n){
  const nativeNewer=!!entry&&newerVersion(entry.version,n.version);
  return {native:n,web:manifest.webVersion,entry,webNewer,nativeNewer,newer:webNewer||nativeNewer}
 }
+async function readUpdateManifest(response){
+ const limit=UPDATE_MAX_BYTES,declared=response.headers?.get('content-length');
+ if(declared!==null&&declared!==undefined&&Number(declared)>limit)throw Error('manifest-size');
+ if(!response.body?.getReader){
+  const raw=await response.text();
+  if(new TextEncoder().encode(raw).length>limit)throw Error('manifest-size');
+  return JSON.parse(raw)
+ }
+ const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});
+ let size=0,raw='',complete=false;
+ try{
+  while(true){
+   const {done,value}=await reader.read();
+   if(done){complete=true;return JSON.parse(raw+decoder.decode())}
+   size+=value.byteLength;if(size>limit)throw Error('manifest-size');
+   raw+=decoder.decode(value,{stream:true})
+  }
+ }finally{if(!complete)void reader.cancel().catch(()=>{});reader.releaseLock()}
+}
 async function getUpdate(){
  if(updateInFlight)return updateInFlight;
+ if(navigator.onLine===false)throw Error('offline');
  updateInFlight=(async()=>{
-  const url=new URL(UPDATE_URL);url.searchParams.set('_v',String(Date.now()));
-  const response=await fetch(url.href,{cache:'no-store',credentials:'omit',redirect:'error'});
-  if(!response.ok)throw Error('Güncelleme bilgisi alınamadı.');
-  const text=await response.text();if(text.length>12000)throw Error('Güncelleme bilgisi geçersiz.');
-  return interpretUpdate(JSON.parse(text),nativeInfo())
+  const control=new AbortController(),timer=setTimeout(()=>control.abort(),UPDATE_TIMEOUT);
+  try{
+   const url=new URL(UPDATE_URL);url.searchParams.set('_v',String(Date.now()));
+   const response=await fetch(url.href,{cache:'no-store',credentials:'omit',redirect:'error',signal:control.signal});
+   if(!response.ok)throw Error('manifest-http');
+   const result=interpretUpdate(await readUpdateManifest(response),nativeInfo());
+   return {...result,checkedAt:Date.now()}
+  }catch(e){if(control.signal.aborted)throw Error('timeout');throw e}
+  finally{clearTimeout(timer)}
  })();
  try{return await updateInFlight}finally{updateInFlight=null}
 }
@@ -53,13 +78,17 @@ function updateRefreshControl(box,webNewer){
  const refresh=tinyButton(webNewer?'Web sürümünü güncelle':'Web arayüzünü yenile',()=>refreshWebVersion(status,refresh));
  box.append(refresh,status);
 }
+function makeUpdateBox(){
+ const box=el('section',undefined,'ailem-update-box');box.id='ailem-update-box';box.setAttribute('role','dialog');box.setAttribute('aria-label','Güncellemeler');return box
+}
+function mountUpdateBox(box){document.querySelector('#ailem-update-box')?.remove();document.body.append(box)}
 function showUpdates(result,automatic=false){
  if(automatic&&!result.newer)return;
- const old=document.querySelector('#ailem-update-box');old?.remove();
- const box=el('section',undefined,'ailem-update-box');box.id='ailem-update-box';box.setAttribute('role','dialog');box.setAttribute('aria-label','Güncellemeler');
+ const box=makeUpdateBox();
  box.append(el('strong',result.newer?'⬆ Yeni güncelleme mevcut':'Güncellemeler'));
  const n=result.native,x=result.entry;
  box.append(el('p','Web arayüzü: '+AILEM_WEB_VERSION+' · Yayındaki: '+result.web));
+ box.append(el('small','Son kontrol: '+new Date(result.checkedAt).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'}),'panel-help'));
  box.append(el('p',result.webNewer?'Yeni web sürümü hazır. APK, IPA veya EXE indirmen gerekmez.':'Web arayüzü güncel. Yeni özellikler web üzerinden gelir.'));
  updateRefreshControl(box,result.webNewer);
  if(n){
@@ -80,13 +109,29 @@ function showUpdates(result,automatic=false){
      box.append(el('p','AltStore Classic kaynak adresi:'),source,tinyButton('Kaynağı kopyala',async()=>{try{await navigator.clipboard.writeText(ALT_SOURCE)}catch{source.focus();source.select()}}))
    }
  }
- box.append(tinyButton(result.newer?'Daha sonra':'Kapat',()=>box.remove()));document.body.append(box)
+ box.append(tinyButton('Tekrar kontrol et',()=>checkUpdates()),tinyButton(result.newer?'Daha sonra':'Kapat',()=>box.remove()));mountUpdateBox(box)
 }
 async function checkUpdates(automatic=false){
- if(automatic&&updateNotified)return;
+ if(webRefreshBusy)return;
+ if(automatic&&(updateNotified||document.querySelector('#ailem-update-box')))return;
  if(automatic)updateNotified=true;
- try{showUpdates(await getUpdate(),automatic)}catch{
-  if(!automatic){const box=el('section',undefined,'ailem-update-box');box.id='ailem-update-box';box.setAttribute('role','dialog');box.setAttribute('aria-label','Güncellemeler');box.append(el('p','Güncelleme bilgisi alınamadı. Web arayüzünü yine de yenileyebilirsin.'));updateRefreshControl(box,false);box.append(tinyButton('Kapat',()=>box.remove()));document.querySelector('#ailem-update-box')?.remove();document.body.append(box)}
+ const serial=++updateCheckSerial;
+ let loading=null;
+ if(!automatic){
+  loading=makeUpdateBox();const status=el('p','Güncellemeler kontrol ediliyor…','panel-status');status.setAttribute('role','status');
+  loading.append(el('strong','Güncellemeler'),status,tinyButton('Kapat',()=>loading.remove()));mountUpdateBox(loading)
+ }
+ const current=()=>serial===updateCheckSerial&&(automatic?!document.querySelector('#ailem-update-box'):loading.isConnected);
+ try{
+  const result=await getUpdate();
+  if(!current())return;
+  updateNotified=true;showUpdates(result,automatic)
+ }catch(e){
+  if(!current())return;
+  updateNotified=false;if(automatic)return;
+  const box=makeUpdateBox(),message=e.message==='offline'?'İnternet bağlantısı yok. Bağlanınca tekrar kontrol et.':e.message==='timeout'?'Güncelleme kontrolü zaman aşımına uğradı. Tekrar deneyebilirsin.':'Güncelleme bilgisi alınamadı. Tekrar deneyebilirsin.';
+  const status=el('p',message,'panel-status');status.setAttribute('role','status');
+  box.append(el('strong','Güncellemeler'),status,tinyButton('Tekrar dene',()=>checkUpdates()));updateRefreshControl(box,false);box.append(tinyButton('Kapat',()=>box.remove()));mountUpdateBox(box)
  }
 }
-
+window.addEventListener('online',()=>{if(!updateNotified)void checkUpdates(true)});

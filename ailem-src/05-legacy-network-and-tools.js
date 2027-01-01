@@ -294,7 +294,7 @@ function reconnect(){
 }
 function reconnectNow(){if(!user)return;if(relaySession)relayTick();else startPeer()}
 window.addEventListener('online',reconnectNow);
-window.addEventListener('offline',()=>{networkStatus='İnternet bağlantısı kesildi';refreshStatus()});
+window.addEventListener('offline',()=>{networkStatus='İnternet bağlantısı kesildi';refreshStatus();if(relaySession)refreshRelaySyncDetail(relaySession)});
 window.addEventListener('pageshow',()=>{if(shouldAutoLock()){void lockVault();return}if(user)reconnectNow()});
 document.addEventListener('visibilitychange',()=>{
  if(document.visibilityState==='visible'&&user){

@@ -9,7 +9,9 @@ parser.add_argument('--check',action='store_true')
 args=parser.parse_args()
 modules=sorted(p.glob('[0-9][0-9]-*.js'))
 assert len(modules)==9, 'Nine ordered source components required'
-parts={'@@STYLE@@':(p/'style.css').read_text(),'@@BOOTSTRAP@@':(p/'bootstrap.js').read_text(),'@@APP@@':''.join(x.read_text() for x in modules)}
+version=re.search(r"const AILEM_WEB_VERSION='(\d+\.\d+\.\d+)';",(p/'08-updates.js').read_text())
+assert version, 'Web version missing'
+parts={'@@VERSION@@':version.group(1),'@@STYLE@@':(p/'style.css').read_text(),'@@BOOTSTRAP@@':(p/'bootstrap.js').read_text(),'@@APP@@':''.join(x.read_text() for x in modules)}
 s=(p/'shell.html').read_text()
 for mark,data in parts.items():
  assert s.count(mark)==1

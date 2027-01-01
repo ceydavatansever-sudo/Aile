@@ -9,7 +9,22 @@ const relayName=s=>typeof s==='string'&&/^m[0-4]$/.test(s)?names[Number(s[1])]:n
 const relayHex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 const relayLive=s=>relaySession===s&&vaultConfig===s.config&&vaultKey&&user===s.owner&&!locking&&!s.abort.signal.aborted;
 function relayStop(){stopCallLoop();clearTimeout(relayTimer);relayTimer=null;if(relaySession)relaySession.abort.abort();relaySession=null}
-function relayStatus(s,msg){if(relayLive(s)){networkStatus=msg;refreshStatus()}}
+function relaySyncDetail(s){
+ if(!s||!relayLive(s))return 'Sunucu oturumu hazırlanıyor.';
+ const last=s.lastSyncAt?'Son tamamlanan eşitleme: '+new Date(s.lastSyncAt).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'}):'Bu oturumda henüz eşitleme tamamlanmadı.';
+ return last+(navigator.onLine===false?' · Çevrimdışı':s.busy?' · Eşitleniyor…':'')
+}
+function refreshRelaySyncDetail(s){if(relayLive(s)){const item=document.querySelector('#relay-sync-detail');if(item)item.textContent=relaySyncDetail(s)}}
+function relayStatus(s,msg){if(relayLive(s)){networkStatus=msg;refreshStatus();refreshRelaySyncDetail(s)}}
+async function relayManualSync(){
+ const s=relaySession;
+ if(!s||!relayLive(s)||!s.config.relay8?.enabled)return 'Sunucu oturumu hazır değil.';
+ if(navigator.onLine===false)return 'İnternet bağlantısı yok. Mesajlar cihazda bekliyor.';
+ if(s.busy)return 'Eşitleme zaten devam ediyor.';
+ if(s.manualSyncAt&&Date.now()-s.manualSyncAt<3000)return 'Biraz sonra tekrar deneyebilirsin.';
+ s.manualSyncAt=Date.now();await relayTick(s);
+ return relayLive(s)?networkStatus:'Oturum değişti.'
+}
 async function relayContext(config,owner){
  const base=await crypto.subtle.importKey('raw',Uint8Array.from(config.secret.match(/../g),x=>parseInt(x,16)),'HKDF',false,['deriveKey','deriveBits']);
  const salt=ENC.encode('Ailem-8 relay v1');
@@ -290,7 +305,7 @@ async function relayTick(s=relaySession){
  if(!s||!relayLive(s)||s.busy)return;
  if(!s.config.relay8?.enabled)return;
  if(navigator.onLine===false){relayStatus(s,'Çevrimdışı · mesajlar cihazda bekliyor');relaySchedule(s,RELAY_POLL);return}
- s.busy=true;let delay=RELAY_POLL;
+ clearTimeout(relayTimer);relayTimer=null;s.busy=true;refreshRelaySyncDetail(s);let delay=RELAY_POLL;
  try{
   const a=relayAccount(s);
   let more=false,outgoing=false,downloadError=null,uploadError=null;
@@ -308,11 +323,12 @@ async function relayTick(s=relaySession){
   if(!relayLive(s))return;
   if(downloadError||uploadError)throw downloadError||uploadError;
   const info=relayQuarantineInfo(a),paused=s.uploadAfter>Date.now()||s.downloadAfter>Date.now();
+  if(!more&&!outgoing&&!paused)s.lastSyncAt=Date.now();
   relayStatus(s,'Sunucu bağlı · şifreli eşitleme'+(more||outgoing||paused?' sürüyor':' tamamlandı')+(info.count?' · '+info.count+' paket karantinada':'')+(info.replay?' · geçmiş doğrulanıyor':'')+(s.downloadAfter>Date.now()?' · indirme istek sınırı nedeniyle bekliyor':'')+(s.uploadAfter>Date.now()?' · gönderim '+s.uploadPause+' nedeniyle bekliyor':''));
   if(more||outgoing)delay=1000
  }catch(e){
   if(relayLive(s)){relayStatus(s,e.status===401?'Aile kaydı gerekli · Bağlantı bölümünü aç':e.message==='Failed to fetch'?'Sunucuya ulaşılamadı · yeniden denenecek':'Eşitleme bekliyor · '+e.message);delay=e.status===401?30000:RELAY_POLL}
- }finally{s.busy=false;if(relayLive(s))relaySchedule(s,document.visibilityState==='hidden'?Math.max(delay,30000):delay)}
+ }finally{s.busy=false;if(relayLive(s)){refreshRelaySyncDetail(s);relaySchedule(s,document.visibilityState==='hidden'?Math.max(delay,30000):delay)}}
 }
 async function relayStart(){
  closePeers();const e=epoch,owner=user,config=vaultConfig;if(!owner||!config||!vaultKey)return;
@@ -331,7 +347,9 @@ function relayPanel(){
  pass.type='password';pass.placeholder='İlk kurulum anahtarı (ENROLLMENT_KEY)';pass.autocomplete='off';pass.maxLength=256;enable.type=register.type='button';
  box.append(el('h3','Mesaj sunucusu'),el('p','Karşı cihaz kapalı olsa da şifreli mesajlar sunucuda bekler.'));
  if(vaultConfig?.relay8?.enabled){
-  box.append(el('small','Bu cihazda sunucu eşitlemesi etkin.'),status);
+  const detail=el('small',relaySyncDetail(relaySession),'panel-help');detail.id='relay-sync-detail';detail.setAttribute('role','status');
+  const sync=tinyButton('Şimdi eşitle',async()=>{sync.disabled=true;status.textContent='Eşitleme kontrol ediliyor…';try{status.textContent=await relayManualSync()}catch{status.textContent='Eşitleme başlatılamadı.'}finally{sync.disabled=false}});
+  box.append(el('small','Bu cihazda sunucu eşitlemesi etkin.'),detail,sync,status);
   const security=el('small','Sunucu güvenlik durumu kontrol ediliyor…','panel-help');box.append(security);
   joinFetch('/health').then(async info=>{
    if(info.securityProtocol===1&&info.ready===true&&info.security?.storageQuota===true&&info.security?.sensitiveRateLimit===true){

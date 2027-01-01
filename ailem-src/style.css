@@ -278,3 +278,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
  .ailem-update-box{max-height:90vh;max-height:90dvh}
 }
 @supports not (aspect-ratio:1){.fx-entrance{height:168px;max-height:42vw}.fx-logo-content .fx-logo-stage{height:190px;max-height:45vw}}
+
+/* Update and connection controls remain comfortably tappable. */
+.ailem-update-box button,.shared-invite-panel button{min-height:44px}
