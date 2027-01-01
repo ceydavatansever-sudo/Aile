@@ -43,3 +43,11 @@ The web build is backward compatible with the 8.3 Worker. It displays actual ser
 - Connection panel shows the last completed sync in the current session and offers a rate-limited manual sync that respects pending server retry windows and active sync work. No new server calls while offline.
 - Web header/title are derived from the web version constant.
 - Run `node ailem-src/maintenance-test.cjs` for update and sync regression coverage.
+
+## 8.9.3 performance maintenance
+
+- Chat renders at most 80 visible bubbles per page; older and newer pages expose every message, and local search jumps to the matching page (or linked reaction parent). The underlying history and read semantics are unchanged. The album mounts at most 24 records; video is fetched/decoded when played rather than preloading metadata.
+- Idle polls no longer rebuild unchanged panels. Receipt-only changes avoid rebuilding the chat; receipt lookups stop after locating the displayed nodes. Unread counts and receipt reconciliation use per-room sets. Local search normalizes each matching candidate only once, debounces input, and retains at most 100 results.
+- Outgoing immutable records with all recipient markers already acknowledged skip expensive media validation. Up to eight acknowledged uploads share a single encrypted vault write. Partial network failure still persists acknowledged records; failed persistence restores marker state so deterministic uploads can retry. No change to crypto parameters, packet IDs, SQLite, or D1 schema.
+- Base64 decoding retains atob and its existing validation while replacing per-byte callback allocation with a loop. Encoding uses native toBase64 where available and the prior fallback otherwise.
+- `node ailem-src/performance-test.cjs` validates synthetic large histories and upload batching, and prints an observational Base64 comparison. `node ailem-src/browser-performance-test.cjs [previous-html]` runs a real Chromium test with an externally installed Playwright package and Chromium, using synthetic data only. No timing threshold or real-device performance claim.

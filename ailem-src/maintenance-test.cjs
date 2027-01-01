@@ -1,7 +1,8 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 const update=fs.readFileSync(__dirname+'/08-updates.js','utf8');
 const relay=fs.readFileSync(__dirname+'/06-relay-and-enrollment.js','utf8');
-const manifest={schema:1,webVersion:'8.9.2',packages:{windows:{version:'8.9.1',url:'https://github.com/ceydavatansever-sudo/Aile/releases/download/ailem-v8.9.1-pilot/Ailem_8_9_1_Windows_Pilot.exe'}}};
+const currentVersion=update.match(/const AILEM_WEB_VERSION='([^']+)'/)[1];
+const manifest={schema:1,webVersion:currentVersion,packages:{windows:{version:'8.9.1',url:'https://github.com/ceydavatansever-sudo/Aile/releases/download/ailem-v8.9.1-pilot/Ailem_8_9_1_Windows_Pilot.exe'}}};
 const json=()=>new Response(JSON.stringify(manifest));
 let panel=null;
 function node(tag,text){return {tag,textContent:text||'',children:[],isConnected:false,append(...children){this.children.push(...children)},setAttribute(){},remove(){this.isConnected=false;if(panel===this)panel=null}}}
@@ -22,7 +23,7 @@ const a=ctx.api;
  ctx.setTimeout=(f)=>{queueMicrotask(f);return 1};ctx.clearTimeout=()=>{};
  ctx.fetch=(_u,{signal})=>new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('aborted'))));
  await assert.rejects(a.getUpdate(),/timeout/);
- ctx.setTimeout=setTimeout;ctx.clearTimeout=clearTimeout;ctx.fetch=async()=>json();assert.equal((await a.getUpdate()).web,'8.9.2');
+ ctx.setTimeout=setTimeout;ctx.clearTimeout=clearTimeout;ctx.fetch=async()=>json();assert.equal((await a.getUpdate()).web,currentVersion);
  // Closing or superseding a loading panel must not reopen it with stale results.
  let resolve;ctx.fetch=()=>new Promise(r=>{resolve=r});
  let pending=a.checkUpdates();assert(panel);panel.remove();resolve(json());await pending;assert.equal(panel,null);

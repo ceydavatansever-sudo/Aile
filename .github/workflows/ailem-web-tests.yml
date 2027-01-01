@@ -1,7 +1,7 @@
 name: Ailem web regression tests
 on:
   push:
-    branches: [main]
+    branches: [main, ailem-8-9-3-perf]
     paths: ['ailem-src/**', 'server/**', 'Ailem_8_3.html', 'ailem-updates.json', '.github/workflows/ailem-web-tests.yml']
   pull_request:
     branches: [main]
@@ -26,6 +26,34 @@ jobs:
           for f in ailem-src/*.js; do node --check "$f"; done
           node ailem-src/security-test.cjs
           node ailem-src/maintenance-test.cjs
+          node ailem-src/performance-test.cjs
           node server/integration-test.mjs
           node server/integration-test.mjs --worker-89
           node server/security-8-9-test.mjs
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pinned browser test dependency
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts playwright@1.51.1
+          if command -v google-chrome >/dev/null; then
+            echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            npx playwright install --with-deps chromium
+          fi
+      - name: Real browser regression and optional baseline comparison
+        shell: bash
+        run: |
+          BASELINE="$RUNNER_TEMP/previous-ailem.html"
+          if git show HEAD^:Ailem_8_3.html > "$BASELINE" 2>/dev/null && grep -q '<title>Ailem 8.9.2</title>' "$BASELINE"; then
+            node ailem-src/browser-performance-test.cjs "$BASELINE"
+          else
+            node ailem-src/browser-performance-test.cjs
+          fi

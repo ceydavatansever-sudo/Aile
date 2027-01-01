@@ -185,9 +185,9 @@ function login(message=''){
  const recovery=joinRecoveryPanel();if(recovery)panel.append(recovery);
  panel.append(status,tinyButton('Kasayı kilitle',lockVault));app.append(panel);footer();
 }
-async function lockVault(){if(locking||!vaultKey)return;assistantCancel();locking=true;clearV7Toast();flushDhikr();cancelWebSearch();cancelQuranRequest();cancelUtility();closePeers();cancelRecording();user='';panelRefresh=null;mediaDraft=null;document.querySelector('#compat-dialog')?.remove();app.inert=false;app.replaceChildren(el('p','Kasa kilitleniyor…'));await saving.catch(()=>{});vaultKey=null;vaultConfig=null;data=null;vaultSalt='';vaultRev=0;wipeMaster();securityHiddenAt=0;mediaPermissionProbe=null;locking=false;showVaultScreen();fxLockOutro()}
+async function lockVault(){if(locking||!vaultKey)return;assistantCancel();locking=true;clearV7Toast();flushDhikr();cancelWebSearch();cancelQuranRequest();cancelUtility();closePeers();cancelRecording();user='';chatHistory=null;panelRefresh=null;mediaDraft=null;document.querySelector('#compat-dialog')?.remove();app.inert=false;app.replaceChildren(el('p','Kasa kilitleniyor…'));await saving.catch(()=>{});vaultKey=null;vaultConfig=null;data=null;vaultSalt='';vaultRev=0;wipeMaster();securityHiddenAt=0;mediaPermissionProbe=null;locking=false;showVaultScreen();fxLockOutro()}
 // Password is always the first screen. Profile selection is only shown after a successful unlock.
-function resetUnlockedState(){vaultKey=null;vaultConfig=null;data=null;vaultRev=0;vaultSalt='';wipeMaster()}
+function resetUnlockedState(){chatHistory=null;vaultKey=null;vaultConfig=null;data=null;vaultRev=0;vaultSalt='';wipeMaster()}
 function readyUnlocked(){clearUnlockRetry();storageOK=true;storageMode='Şifreli kasa';lastActivity=Date.now()}
 async function activateAdminForSharedDevice(){
  if(vaultConfig?.admin&&names.some(n=>!own(vaultConfig.identities,n)))await enableLocalAccounts(names)
@@ -291,7 +291,7 @@ document.addEventListener('visibilitychange',handleSecurityVisibility);
 function el(t,s,c){let x=document.createElement(t);if(s!==undefined)x.textContent=s;if(c)x.className=c;return x}
 function key(n){return n==='group'?'group':[user,n].sort().join('|')}
 function display(n){return (data.nicknames[user]||{})[n]||n}
-function avatar(n){let a;if(data.photos[n]){a=el('img',undefined,'avatar');a.src=data.photos[n];a.alt=n}else a=el('span',n==='group'?'👥':n[0],'avatar');if(member(n))a.dataset.fxMember=n;return a}
+function avatar(n){let a;if(data.photos[n]){a=el('img',undefined,'avatar');a.src=data.photos[n];a.alt=n;a.decoding='async'}else a=el('span',n==='group'?'👥':n[0],'avatar');if(member(n))a.dataset.fxMember=n;return a}
 function markReceipt(id,n,state){if(!member(n)||!idValid(id)||own(data.deleted,id))return false;const r=data.receipts[id]||(data.receipts[id]=dict());if((r[n]||0)>=state)return false;r[n]=state;return true}
 function messageID(){return Date.now()+'-'+Math.random().toString(36).slice(2,14)}
 function makeMessage(body,k,extra={}){return {id:messageID(),from:user,room:k,body,time:new Date().toLocaleString('tr-TR'),...extra}}

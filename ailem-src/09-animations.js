@@ -66,6 +66,7 @@ function fxRememberMessage(m,source,incoming=false){
  if(fxPendingMessages.size>30)fxPendingMessages.delete(fxPendingMessages.keys().next().value)
 }
 function fxMessageBubbles(area){
+ if(!fxPendingMessages.size)return;
  const now=Date.now(),bubbles=new Map([...area.querySelectorAll('[data-message-id]')].map(n=>[n.dataset.messageId,n]));
  for(const [id,item] of fxPendingMessages){
   if(now-item.at>5000||item.owner!==user||item.room!==key(room)||!fxVisualMotion()){fxPendingMessages.delete(id);continue}
@@ -81,7 +82,9 @@ function fxMessageBubbles(area){
 // Reactions are ordinary encrypted message records with a validated optional parent ID.
 // Older app versions can still display the heart as a regular message.
 function fxReactionIndex(msgs){
- const parents=new Map(msgs.filter(m=>!m.reactionTo).map(m=>[m.id,m])),byParent=new Map(),linked=new Set();
+ const byParent=new Map(),linked=new Set();
+ if(!msgs.some(m=>m.reactionTo))return {byParent,linked};
+ const parents=new Set();for(const m of msgs)if(!m.reactionTo)parents.add(m.id);
  for(const m of msgs){
   if(!m.reactionTo||!parents.has(m.reactionTo))continue;
   linked.add(m.id);const list=byParent.get(m.reactionTo)||[];list.push(m);byParent.set(m.reactionTo,list)

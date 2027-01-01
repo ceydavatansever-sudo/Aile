@@ -123,10 +123,12 @@ function sync(p){
 }
 function syncAll(){if(user&&data){updateReceipts();refreshStatus();relayTick()}}
 function reconcileReceipts(){
- let change=false;
- for(const m of data.messages)if(visibleTo(m,user)&&m.from!==user){
-  const read=(data.seen[user+'@'+m.room]||[]).includes(m.id);
-  if(markReceipt(m.id,user,read?2:1))change=true;
+ let change=false;const seenByRoom=new Map();
+ for(const m of data.messages)if(m.from!==user&&visibleTo(m,user)){
+  // Existing read receipts never regress; no need to revisit acknowledged reads.
+  if(data.receipts[m.id]?.[user]===2)continue;
+  let seen=seenByRoom.get(m.room);if(!seen){seen=new Set(data.seen[user+'@'+m.room]||[]);seenByRoom.set(m.room,seen)}
+  if(markReceipt(m.id,user,seen.has(m.id)?2:1))change=true;
  }
  return change;
 }
@@ -583,12 +585,34 @@ function pollsPanel(){
  list.replaceChildren(...(cards.length?cards:[el('p','Henüz oylama yok.','empty-state')]))}
  panel.append(sectionTop('🗳️','Aile oylamaları',()=>chat(),'← Mesajlaşma'),el('p','Her aile üyesi bir oy kullanabilir; açık oylamada oyunu değiştirebilir. Bağlı cihazlar eşitlenir. Oylama kapanmadan verilmiş çevrim dışı oylar sonradan gelebilir.','panel-help'),form,status,list);app.append(panel);footer();setPanelRefresh(render);render()
 }
-// Search is local, and only current account's visible conversations are included.
+// Search stays local. Count all matches but retain at most one page of results.
+function searchVisibleMessages(src,owner,query,roomKey,displayName,limit=100){
+ const norm=v=>String(v||'').toLocaleLowerCase('tr-TR').normalize('NFC'),terms=norm(query.trim()).split(/\s+/);
+ const hits=[];let count=0;
+ if(!query.trim())return {hits,count};
+ for(let i=src.messages.length-1;i>=0;i--){
+  const m=src.messages[i];if(roomKey&&m.room!==roomKey||own(src.deleted,m.id)||!visibleTo(m,owner))continue;
+  const text=norm([m.body,m.from,displayName(m.from),m.time,m.media?.name].filter(Boolean).join(' '));
+  if(terms.every(t=>text.includes(t))){count++;if(hits.length<limit)hits.push(m)}
+ }
+ return {hits,count}
+}
 function messageSearchPanel(){
- if(!user)return login();view='messageSearch';header();const owner=user,panel=el('div',undefined,'family-section'),query=el('input'),scope=el('select'),list=el('div',undefined,'v7-list'),status=el('p','','panel-status');query.type='search';query.placeholder='Mesajlarda kelime, kişi veya tarih ara';query.setAttribute('aria-label','Mesajlarda ara');
+ if(!user)return login();view='messageSearch';header();const owner=user,panel=el('div',undefined,'family-section'),query=el('input'),scope=el('select'),list=el('div',undefined,'v7-list'),status=el('p','','panel-status');query.type='search';query.placeholder='Mesajlarda kelime, kişi veya tarih ara';query.maxLength=300;query.setAttribute('aria-label','Mesajlarda ara');status.setAttribute('role','status');
  for(const n of ['all','group',...names.filter(n=>n!==owner)]){const o=el('option',n==='all'?'Tüm sohbetler':n==='group'?'Aile grubu':display(n));o.value=n;scope.append(o)}scope.setAttribute('aria-label','Sohbet filtresi');
- function render(){if(user!==owner)return;const q=query.value.trim();if(!q){status.textContent='Aramak için bir kelime yaz.';list.replaceChildren();return}const norm=v=>String(v||'').toLocaleLowerCase('tr-TR').normalize('NFC');const terms=norm(q).split(/\s+/);const hits=data.messages.filter(m=>visibleTo(m,owner)&&!own(data.deleted,m.id)&&(scope.value==='all'||m.room===key(scope.value))&&terms.every(t=>norm([m.body,m.from,display(m.from),m.time,m.media?.name].filter(Boolean).join(' ')).includes(t))).reverse();status.textContent=hits.length+' sonuç'+(hits.length>100?' (ilk 100 gösteriliyor)':'');list.replaceChildren(...hits.slice(0,100).map(m=>{const target=m.room==='group'?'group':roomMembers(m.room).find(n=>n!==owner),b=el('button',undefined,'secondary v7-search-result');b.append(el('strong',m.from+' · '+(target==='group'?'Aile grubu':display(target))),el('span',(m.body||m.media?.name||'Ses kaydı').slice(0,350)),el('small',m.time));b.onclick=()=>{room=target;mediaDraft=null;chat();const hit=[...document.querySelectorAll('[data-message-id]')].find(x=>x.dataset.messageId===m.id);hit?.scrollIntoView({block:'center'});hit?.classList.add('v7-highlight')};return b}));}
- query.oninput=scope.onchange=render;panel.append(sectionTop('🔎','Mesajlarda ara',()=>chat(),'← Mesajlaşma'),query,scope,status,list);app.append(panel);footer();setPanelRefresh(render);render();query.focus()
+ let searchTimer=null;
+ function render(){
+  clearTimeout(searchTimer);searchTimer=null;if(user!==owner||view!=='messageSearch'||!panel.isConnected)return;
+  const q=query.value.trim();if(!q){status.textContent='Aramak için bir kelime yaz.';list.replaceChildren();return}
+  const {hits,count}=searchVisibleMessages(data,owner,q,scope.value==='all'?null:key(scope.value),display);
+  status.textContent=count+' sonuç'+(count>100?' (ilk 100 gösteriliyor)':'');
+  list.replaceChildren(...hits.map(m=>{const target=m.room==='group'?'group':roomMembers(m.room).find(n=>n!==owner),b=el('button',undefined,'secondary v7-search-result');
+   b.append(el('strong',m.from+' · '+(target==='group'?'Aile grubu':display(target))),el('span',(m.body||m.media?.name||'Ses kaydı').slice(0,350)),el('small',m.time));
+   b.onclick=()=>{if(user!==owner||view!=='messageSearch')return;room=target;mediaDraft=null;chat({targetId:m.id})};return b
+  }))
+ }
+ query.oninput=()=>{clearTimeout(searchTimer);status.textContent='Aranıyor…';searchTimer=setTimeout(render,140)};scope.onchange=render;
+ panel.append(sectionTop('🔎','Mesajlarda ara',()=>chat(),'← Mesajlaşma'),query,scope,status,list);app.append(panel);footer();setPanelRefresh(render);render();query.focus()
 }
 // Notifications never expose message content outside the unlocked application.
 let v7ToastTimer=null;
@@ -601,7 +625,7 @@ function notifyMessage(m){if(!user||!vaultKey||locking||m.from===user||!visibleT
 function notificationsPanel(){
  if(!user)return login();view='notifications';header();const owner=user,config=vaultConfig,panel=el('div',undefined,'family-section'),status=el('p','','panel-status'),list=el('div',undefined,'v7-list'),desktop=tinyButton('Cihaz bildirimlerini etkinleştir',async()=>{if(!('Notification' in window)){status.textContent='Bu tarayıcı cihaz bildirimi desteklemiyor.';return}try{const permission=await Notification.requestPermission();if(user!==owner||vaultConfig!==config||view!=='notifications')return;if(permission!=='granted'){status.textContent='Bildirim izni verilmedi.';return}await change({desktop:true});status.textContent='Cihaz bildirimleri etkin.'}catch{status.textContent='Bu tarayıcıda cihaz bildirimi açılamadı.'}}),toast=el('input'),toastLabel=el('label',undefined,'theme-toggle'),disable=tinyButton('Cihaz bildirimlerini kapat',()=>change({desktop:false}));toast.type='checkbox';toast.checked=notificationPrefs(owner).toast!==false;toastLabel.append(toast,el('span','Uygulama içi yeni mesaj bildirimi'));toast.onchange=()=>change({toast:toast.checked});
  async function change(patch){if(user!==owner||vaultConfig!==config)return;const all=config.notificationPrefs||(config.notificationPrefs=dict()),old=all[owner];all[owner]={...notificationPrefs(owner),...patch};if(!await save()){all[owner]=old;status.textContent='Tercih kaydedilemedi.'}else status.textContent='Tercih kaydedildi.';if(user===owner&&view==='notifications')render()}
- function render(){const prefs=notificationPrefs(owner);toast.checked=prefs.toast!==false;desktop.hidden=prefs.desktop===true&&'Notification' in window&&Notification.permission==='granted';disable.hidden=!prefs.desktop;const rows=['group',...names.filter(n=>n!==owner)].filter(n=>unseen(n)>0).map(n=>tinyButton((n==='group'?'Aile grubu':display(n))+' · '+unseen(n)+' okunmamış',()=>{room=n;chat()}));list.replaceChildren(...(rows.length?rows:[el('p','Okunmamış mesaj yok.','empty-state')]))}
+ function render(){const prefs=notificationPrefs(owner);toast.checked=prefs.toast!==false;desktop.hidden=prefs.desktop===true&&'Notification' in window&&Notification.permission==='granted';disable.hidden=!prefs.desktop;const counts=unreadRoomCounts(data,owner);const rows=['group',...names.filter(n=>n!==owner)].filter(n=>counts.get(key(n))>0).map(n=>tinyButton((n==='group'?'Aile grubu':display(n))+' · '+counts.get(key(n))+' okunmamış',()=>{room=n;chat()}));list.replaceChildren(...(rows.length?rows:[el('p','Okunmamış mesaj yok.','empty-state')]))}
  panel.append(sectionTop('🔔','Bildirimler',()=>chat(),'← Mesajlaşma'),el('p','Bildirimler Ailem açıkken gelir. Uygulama kapalıyken mesajlar sunucuda bekler; uygulamayı açınca eşitlenir. Kapalı uygulama için sistem bildirimi henüz yok.','panel-help'),toastLabel,desktop,disable,status,el('h3','Okunmamış mesajlar'),list);app.append(panel);footer();setPanelRefresh(render);render()
 }
 const HOME_STYLES={classic:'Klasik',waves:'Dalgalı',dots:'Noktalı',minimal:'Sade'};

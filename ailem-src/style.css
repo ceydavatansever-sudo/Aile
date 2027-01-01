@@ -281,3 +281,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 
 /* Update and connection controls remain comfortably tappable. */
 .ailem-update-box button,.shared-invite-panel button{min-height:44px}
+
+/* Bounded history pages avoid mounting an entire chat or photo album at once. */
+.history-controls{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;padding:6px 0}
+.history-controls[hidden]{display:none}.history-controls small{font-variant-numeric:tabular-nums}
+.history-controls button{min-height:44px;padding:7px 10px}

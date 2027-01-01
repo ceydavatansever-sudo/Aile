@@ -94,24 +94,34 @@ function relayAccount(s){
 }
 // Own outgoing messages, deletions, read receipts, last-edited panel records,
 // and own profile. Self mailbox is written before other recipients for recovery.
-function* relayOutgoing(owner,src){
- const targets=ns=>[owner,...ns.filter(n=>n!==owner)];
- for(const [id,m] of Object.entries(src.deleted))if(m.from===owner&&validTombstone(m))for(const n of targets(roomMembers(m.room)))yield [n,'d:'+id,'1',{kind:'delete',id,m}];
- for(const m of src.messages)if(m.from===owner&&validMessage(m))for(const n of targets(roomMembers(m.room)))yield [n,'m:'+m.id,'1',{kind:'message',m}];
- for(const m of src.messages)if(m.from!==owner&&visibleTo(m,owner)){
-  const state=src.receipts[m.id]?.[owner];
-  if(state===1||state===2)for(const n of [owner,m.from])yield [n,'r:'+m.id,String(state),{kind:'receipt',id:m.id,by:owner,state,from:m.from,room:m.room}]
+function* relayOutgoing(owner,src,sent={}){
+ const pending=(ns,type,tag)=>[owner,...ns.filter(n=>n!==owner)].filter(n=>sent[relaySlot(n)+'|'+type]!==tag);
+ for(const [id,m] of Object.entries(src.deleted))if(m.from===owner){
+  const type='d:'+id,tag='1',targets=pending(roomMembers(m.room),type,tag);
+  if(targets.length&&validTombstone(m))for(const n of targets)yield [n,type,tag,{kind:'delete',id,m}]
  }
- for(const item of Object.values(src.familyItems))if(item.editor===owner&&panelValid(item))for(const n of targets(names))yield [n,'p:'+item.id,panelTag(item),{kind:'familyItem',item}];
- const photo=src.photos[owner]||'',at=src.photoTimes[owner]||0;
- if(at||photo)for(const n of targets(names))yield [n,'photo',at+':'+photo.length,{kind:'photo',name:owner,photo,at}]
+ for(const m of src.messages)if(m.from===owner){
+  const type='m:'+m.id,tag='1',targets=pending(roomMembers(m.room),type,tag);
+  // Complete immutable deliveries are skipped before validating large base64 media.
+  if(targets.length&&validMessage(m))for(const n of targets)yield [n,type,tag,{kind:'message',m}]
+ }
+ for(const m of src.messages)if(m.from!==owner&&visibleTo(m,owner)){
+  const state=src.receipts[m.id]?.[owner],type='r:'+m.id,tag=String(state);
+  if(state===1||state===2)for(const n of pending([m.from],type,tag))yield [n,type,tag,{kind:'receipt',id:m.id,by:owner,state,from:m.from,room:m.room}]
+ }
+ for(const item of Object.values(src.familyItems))if(item.editor===owner){
+  const type='p:'+item.id,tag=panelTag(item),targets=pending(names,type,tag);
+  if(targets.length&&panelValid(item))for(const n of targets)yield [n,type,tag,{kind:'familyItem',item}]
+ }
+ const photo=src.photos[owner]||'',at=src.photoTimes[owner]||0,tag=at+':'+photo.length;
+ if(at||photo)for(const n of pending(names,'photo',tag))yield [n,'photo',tag,{kind:'photo',name:owner,photo,at}]
 }
 function relayAccept(src,owner,actor,o,readRoom=readAllowed()&&owner===user?key(room):null){
  if(!member(actor)||!o||typeof o!=='object')throw new RelayInvalidPacket('Geçersiz sunucu paketi.');
- let received=null,changed=false;
+ let received=null,changed=false,chatChanged=false;
  if(o.kind==='message'){
   const m=o.m;if(!validMessage(m)||m.from!==actor||!visibleTo(m,owner))throw new RelayInvalidPacket('Mesaj yetkisi doğrulanamadı.');
-  if(!own(src.deleted,m.id)&&!src.messages.some(x=>x.id===m.id)){src.messages.push(m);changed=true;received=m}
+  if(!own(src.deleted,m.id)&&!src.messages.some(x=>x.id===m.id)){src.messages.push(m);changed=chatChanged=true;received=m}
   if(!own(src.deleted,m.id)&&m.from!==owner){
    const rec=src.receipts[m.id]||(src.receipts[m.id]=dict()),read=readRoom===m.room;
    if((rec[owner]||0)<(read?2:1)){rec[owner]=read?2:1;changed=true}
@@ -121,13 +131,13 @@ function relayAccept(src,owner,actor,o,readRoom=readAllowed()&&owner===user?key(
   const m=o.m;if(!idValid(o.id)||!validTombstone(m)||m.from!==actor||!visibleTo(m,owner))throw new RelayInvalidPacket('Silme yetkisi doğrulanamadı.');
   const prev=src.messages.find(x=>x.id===o.id);
   if(prev&&(prev.from!==m.from||prev.room!==m.room))throw new RelayInvalidPacket('Silme kaydı uyuşmuyor.');
-  if(!own(src.deleted,o.id)){src.deleted[o.id]={from:m.from,room:m.room};src.messages=src.messages.filter(x=>x.id!==o.id);delete src.receipts[o.id];changed=true}
+  if(!own(src.deleted,o.id)){src.deleted[o.id]={from:m.from,room:m.room};src.messages=src.messages.filter(x=>x.id!==o.id);delete src.receipts[o.id];changed=chatChanged=true}
  }else if(o.kind==='receipt'){
   if(!idValid(o.id)||o.by!==actor||![1,2].includes(o.state)||!member(o.from)||actor===o.from||!roomMembers(o.room).includes(actor)||!roomMembers(o.room).includes(o.from)||![actor,o.from].includes(owner))throw new RelayInvalidPacket('Teslim bilgisi yetkisiz.');
   const m=src.messages.find(x=>x.id===o.id);
   if(m&&m.from===o.from&&m.room===o.room&&!own(src.deleted,o.id)){
    const r=src.receipts[o.id]||(src.receipts[o.id]=dict());
-   if((r[actor]||0)<o.state){r[actor]=o.state;changed=true}
+   if((r[actor]||0)<o.state){r[actor]=o.state;changed=true;if(actor===owner&&o.state===2)chatChanged=true}
    if(actor===owner&&o.state===2){const k=owner+'@'+m.room,seen=src.seen[k]||(src.seen[k]=[]);if(!seen.includes(m.id)){seen.push(m.id);changed=true}}
   }
  }else if(o.kind==='familyItem'){
@@ -136,9 +146,9 @@ function relayAccept(src,owner,actor,o,readRoom=readAllowed()&&owner===user?key(
  }else if(o.kind==='photo'){
   if(o.name!==actor||!Number.isSafeInteger(o.at)||o.at<0||(o.photo!==''&&!mediaURL(o.photo,'image',MAX_IMAGE)))throw new RelayInvalidPacket('Profil kaydı geçersiz.');
   const last=src.photoTimes[actor]||0;
-  if(o.at>last||(!last&&!src.photos[actor]&&o.photo)){if(o.photo)src.photos[actor]=o.photo;else delete src.photos[actor];if(o.at)src.photoTimes[actor]=o.at;changed=true}
+  if(o.at>last||(!last&&!src.photos[actor]&&o.photo)){if(o.photo)src.photos[actor]=o.photo;else delete src.photos[actor];if(o.at)src.photoTimes[actor]=o.at;changed=chatChanged=true}
  }else throw new RelayInvalidPacket('Bilinmeyen sunucu paketi.');
- return {received,changed}
+ return {received,changed,chatChanged}
 }
 const RELAY_QUARANTINE_LIMIT=100;
 function relayQuarantine(a){
@@ -195,11 +205,11 @@ function relayCommitDownload(s,a,entries,oldCursor){
  const task=saving.catch(()=>{}).then(async()=>{
   if(!relayLive(s)||a.cursor!==oldCursor)return null;
   const snapshot=mergeData(freshData(),data),q=relayQuarantine(a),overflow=relayQuarantineOverflow(a),replay=relayQuarantineReplay(a),valid=[];
-  let cursor=oldCursor,changed=false;
+  let cursor=oldCursor,changed=false,chatChanged=false;
   for(const entry of entries){
    let reason=entry.reason;
    if(!reason){
-    try{const readRoom=readAllowed()&&s.owner===user?key(room):null,r=relayAccept(snapshot,s.owner,entry.actor,entry.obj,readRoom);changed=changed||r.changed;valid.push({...entry,readRoom})}
+    try{const readRoom=readAllowed()&&s.owner===user?key(room):null,r=relayAccept(snapshot,s.owner,entry.actor,entry.obj,readRoom);changed=changed||r.changed;chatChanged=chatChanged||r.chatChanged;valid.push({...entry,readRoom})}
     catch(e){if(!(e instanceof RelayInvalidPacket))throw e;reason=e.message}
    }
    if(reason){
@@ -226,13 +236,13 @@ function relayCommitDownload(s,a,entries,oldCursor){
   // incoming events back into the CURRENT live state, never replace local edits.
   const received=[];
   for(const entry of valid){
-   try{const r=relayAccept(data,s.owner,entry.actor,entry.obj,entry.readRoom);if(r.received)received.push(r.received);changed=changed||r.changed}
+   try{const r=relayAccept(data,s.owner,entry.actor,entry.obj,entry.readRoom);if(r.received)received.push(r.received);changed=changed||r.changed;chatChanged=chatChanged||r.chatChanged}
    catch(e){ // Unexpected concurrent conflict: retain old cursor for safe replay.
     throw Error('Eşitleme çakışması · yeniden denenecek.')
    }
   }
   Object.assign(a,fields);
-  return {changed,received}
+  return {changed,received,chatChanged}
  });
  saving=task.catch(()=>{});return task
 }
@@ -278,27 +288,40 @@ async function relayDownload(s,a){
  const committed=await relayCommitDownload(s,a,entries,oldCursor);
  if(!relayLive(s)||!committed)return false;
  for(const m of committed.received){fxRememberMessage(m,null,true);notifyMessage(m)}
- if(committed.changed&&view==='chat'&&!recording&&!document.querySelector('#compat-dialog'))chat({preserve:true});
- refreshFamilyPanel();updateReceipts();
+ if(committed.chatChanged&&view==='chat'&&!recording&&!document.querySelector('#compat-dialog'))chat({preserve:true});
+ if(committed.changed){refreshFamilyPanel();updateReceipts()}
  if(temporary)throw temporary;
  return result.packets.length>entries.length
 }
 async function relayUpload(s,a){
- let sent=0;
- for(const [recipient,type,tag,obj] of relayOutgoing(s.owner,data)){
-  if(!relayLive(s))return false;
-  const marker=relaySlot(recipient)+'|'+type;
-  if(a.sent[marker]===tag)continue;
-  const p=await relayEncrypt(s,relaySlot(recipient),obj);
-  let result;
-  for(let i=0;i<p.parts.length;i++){result=await relayRequest(s,'/push',{recipient:relaySlot(recipient),id:p.id,part:i,parts:p.parts.length,chunk:p.parts[i]})}
-  if(!result?.complete)throw Error('Sunucu paketi tamamlamadı.');
-  if(!relayLive(s))return false;
-  const before=a.sent[marker];a.sent[marker]=tag;
-  if(!await save()){if(before===undefined)delete a.sent[marker];else a.sent[marker]=before;throw Error(storageError||'Gönderim kaydı saklanamadı.')}
-  if(++sent>=8)return true
+ const acknowledged=new Map();let more=false,failure=null;
+ try{
+  for(const [recipient,type,tag,obj] of relayOutgoing(s.owner,data,a.sent)){
+   if(!relayLive(s))return false;
+   const marker=relaySlot(recipient)+'|'+type;
+   if(a.sent[marker]===tag||acknowledged.get(marker)===tag)continue;
+   const p=await relayEncrypt(s,relaySlot(recipient),obj);let result;
+   for(let i=0;i<p.parts.length;i++)result=await relayRequest(s,'/push',{recipient:relaySlot(recipient),id:p.id,part:i,parts:p.parts.length,chunk:p.parts[i]});
+   if(!result?.complete)throw Error('Sunucu paketi tamamlamadı.');
+   if(!relayLive(s))return false;
+   acknowledged.set(marker,tag);
+   if(acknowledged.size>=8){more=true;break}
+  }
+ }catch(e){failure=e}
+ // Persist only acknowledged immutable uploads, in one encrypted write per batch.
+ // Partial success survives a network error; a failed write can be retried idempotently.
+ if(!relayLive(s))return false;
+ if(acknowledged.size){
+  const before=new Map();for(const [marker,tag] of acknowledged){before.set(marker,a.sent[marker]);a.sent[marker]=tag}
+  let saved=false,writeError=null;try{saved=await save()}catch(e){writeError=e}
+  if(!saved){
+   for(const [marker,tag] of acknowledged)if(a.sent[marker]===tag){const old=before.get(marker);if(old===undefined)delete a.sent[marker];else a.sent[marker]=old}
+   if(failure?.status===429||failure?.status===507)throw failure;
+   throw writeError||Error(storageError||'Gönderim kaydı saklanamadı.')
+  }
  }
- return false
+ if(failure)throw failure;
+ return more
 }
 function relaySchedule(s,delay=RELAY_POLL){clearTimeout(relayTimer);if(relayLive(s))relayTimer=setTimeout(()=>relayTick(s),delay)}
 async function relayTick(s=relaySession){

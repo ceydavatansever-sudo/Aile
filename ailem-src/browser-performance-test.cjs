@@ -1,0 +1,64 @@
+// Real Chromium test, with isolated synthetic data. No accounts, network, or live Worker.
+const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
+const current=path.resolve(__dirname,'../Ailem_8_3.html'),baseline=process.argv[2]&&path.resolve(process.argv[2]);
+const server=http.createServer((req,res)=>{
+ if(req.url==='/current'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});res.end(fs.readFileSync(current))}
+ else if(req.url==='/baseline'&&baseline&&fs.existsSync(baseline)){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});res.end(fs.readFileSync(baseline))}
+ else{res.writeHead(404);res.end()}
+});
+const COUNT=5000;
+async function run(){
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
+ const browser=await chromium.launch({headless:true,...(process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN}:{}),args:['--no-sandbox']});
+ try{
+  async function open(which,viewport){
+   const context=await browser.newContext({viewport,reducedMotion:'reduce'}),page=await context.newPage(),errors=[];
+   page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+   await page.goto(origin+'/'+which,{waitUntil:'load'});await page.locator('input[type=password]').waitFor({timeout:20000});
+   await page.evaluate(count=>{
+    updateNotified=true;data=freshData();user=names[0];vaultKey={};vaultConfig={identities:{[user]:{}},relay8:{enabled:false}};lastActivity=Date.now();room='group';storageOK=true;view='chat';
+    save=async()=>true;syncAll=()=>{};fxPendingMessages.clear();
+    for(let i=0;i<count;i++)data.messages.push({id:String(100000+i),from:names[i%2],room:'group',body:i===12?'needle-old-record':'Synthetic message '+i,time:'01.01.2027 10:00'});
+    data.messages.push({id:'200001',from:names[1],room:'group',body:'❤️',time:'now',reactionTo:'100012'});
+   },COUNT);
+   const measurements=await page.evaluate(()=>{
+    const durations=[];let dom=0,bubbles=0;
+    for(let i=0;i<3;i++){const start=performance.now();chat();void document.querySelector('.messages').scrollHeight;durations.push(performance.now()-start);dom=document.querySelector('.messages').querySelectorAll('*').length;bubbles=document.querySelectorAll('[data-message-id]').length}
+    return {medianMs:Math.round(durations.sort((a,b)=>a-b)[1]*10)/10,chatDomNodes:dom,bubbles}
+   });
+   return {context,page,errors,measurements}
+  }
+  if(baseline&&fs.existsSync(baseline)){
+   const old=await open('baseline',{width:1200,height:800});assert.equal(old.measurements.bubbles,COUNT);assert.deepEqual(old.errors,[]);console.log('8.9.2 baseline',JSON.stringify(old.measurements));await old.context.close();
+  }
+  for(const viewport of [{width:1200,height:800},{width:390,height:844}]){
+   const {context,page,errors,measurements}=await open('current',viewport);console.log('8.9.3 '+viewport.width+'px',JSON.stringify(measurements));assert.equal(measurements.bubbles,80);assert(measurements.chatDomNodes<2000);
+   const input=page.locator('.compose input');await input.fill('taslak korunmalı');
+   await page.getByRole('button',{name:'← Eski mesajlar',exact:true}).click();
+   const last=await page.locator('[data-message-id]').last().getAttribute('data-message-id');assert.equal(last,'104919');assert.equal(await input.inputValue(),'taslak korunmalı');
+   await page.evaluate(()=>{data.messages.push({id:'300001',from:names[1],room:'group',body:'new arrival',time:'now'});chat({preserve:true})});
+   assert.equal(await page.locator('[data-message-id]').last().getAttribute('data-message-id'),last);assert.equal(await input.inputValue(),'taslak korunmalı');
+   await page.getByRole('button',{name:'En yeniye git',exact:true}).click();assert.equal(await page.locator('[data-message-id]').last().getAttribute('data-message-id'),'300001');
+   // Search reaches a result thousands of records outside the current window and its reaction.
+   await input.fill('');await page.getByRole('button',{name:'🔎 Mesajlarda ara',exact:true}).click();
+   await page.getByRole('searchbox',{name:'Mesajlarda ara'}).fill('needle-old-record');
+   await page.locator('.v7-search-result').click();
+   assert.equal(await page.locator('.v7-highlight').getAttribute('data-message-id'),'100012');
+   assert.equal(await page.locator('[data-message-id="100012"] .fx-react').innerText(),'♡ 1');
+   assert((await page.locator('[data-message-id]').count())<=80);
+   // Paginated album, and an unrelated refresh does not recreate existing media.
+   await page.evaluate(()=>{
+    const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aT2sAAAAASUVORK5CYII=';
+    for(let i=0;i<54;i++){const id=String(900000+i);data.familyItems[id]={id,kind:'album',author:user,editor:user,version:1,updated:1700000000000+i,nonce:'test123456',deleted:false,title:'Synthetic album '+i,text:'',date:'',time:'',assigned:'',done:false,media:{kind:'image',name:'pixel.png',url:image}}}
+    familySection('album')
+   });
+   assert.equal(await page.locator('.album-card').count(),24);
+   const same=await page.evaluate(()=>{const img=document.querySelector('.album-card img');refreshFamilyPanel();return img===document.querySelector('.album-card img')});assert(same);
+   await page.getByRole('button',{name:'Daha eski →',exact:true}).click();assert.equal(await page.locator('.album-card').count(),24);
+   await page.getByRole('button',{name:'Daha eski →',exact:true}).click();assert.equal(await page.locator('.album-card').count(),6);assert(await page.getByRole('button',{name:'Daha eski →',exact:true}).isDisabled());
+   assert.deepEqual(errors,[]);await context.close()
+  }
+  console.log('PASS: Chromium desktop/mobile viewport, bounded DOM, history navigation/draft, new arrivals, deep search/reaction, album paging and unchanged media.');
+ }finally{await browser.close()}
+}
+run().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());

@@ -67,7 +67,7 @@ function roomMembers(k){
  const parts=k.split('|');
  return parts.length===2&&parts[0]!==parts[1]&&parts.every(member)&&parts.slice().sort().join('|')===k?parts:[];
 }
-function visibleTo(m,n){return !!m&&member(m.from)&&roomMembers(m.room).includes(m.from)&&roomMembers(m.room).includes(n)}
+function visibleTo(m,n){if(!m||!member(m.from))return false;const members=roomMembers(m.room);return members.includes(m.from)&&members.includes(n)}
 function mediaURL(value,type,max){
  if(typeof value!=='string'||value.length>Math.ceil(max/3)*4+256)return false;
  const split=value.indexOf(',');
@@ -140,8 +140,8 @@ const VAULT_ID='ailem-secure-v61', KDF_ROUNDS=600000, LOCK_TIME=10*60*1000;
 const ENC=new TextEncoder(), DEC=new TextDecoder('utf-8',{fatal:true});
 let vaultKey=null,vaultSalt='',vaultRev=0,vaultConfig=null,locking=false,lastActivity=Date.now(),unlockFails=0,unlockAfter=0;
 const random=n=>crypto.getRandomValues(new Uint8Array(n));
-function b64(a){let s='',v=new Uint8Array(a);for(let i=0;i<v.length;i+=8192)s+=String.fromCharCode(...v.subarray(i,i+8192));return btoa(s)}
-function unb64(s){if(typeof s!=='string'||!(/^[A-Za-z0-9+/]*={0,2}$/).test(s))throw Error('Geçersiz veri');return Uint8Array.from(atob(s),c=>c.charCodeAt(0))}
+function b64(a){const v=new Uint8Array(a);if(typeof v.toBase64==='function')return v.toBase64();let s='';for(let i=0;i<v.length;i+=8192)s+=String.fromCharCode(...v.subarray(i,i+8192));return btoa(s)}
+function unb64(s){if(typeof s!=='string'||!(/^[A-Za-z0-9+/]*={0,2}$/).test(s))throw Error('Geçersiz veri');const raw=atob(s),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);return bytes}
 function url64(a){return b64(a).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 function fromURL64(s){if(!/^[A-Za-z0-9_-]+$/.test(s))throw Error('Davet geçersiz.');return unb64(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4))}
 function strongPassword(s){return typeof s==='string'&&s.length>=12&&s.length<=128&&!names.some(n=>n.toLocaleLowerCase('tr-TR')===s.toLocaleLowerCase('tr-TR'))&&!/^(.)\1+$/.test(s)}
