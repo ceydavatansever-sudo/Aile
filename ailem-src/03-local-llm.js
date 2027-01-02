@@ -63,3 +63,27 @@ function localLLMPanelRoute(s,text){
 function localLLMClose(s){
  if(!s)return;s.llmOp=(s.llmOp||0)+1;s.llmClient?.dispose();s.llmClient=null;s.llmReady=false;s.llmHistory=[];
 }
+
+// Independent cloud service: no local weights, account names or vault data in a request.
+const AILEM_CLOUD_MODEL='@cf/qwen/qwen3.8-27b';
+const DEFAULT_CLOUD_WORKER='https://ailem-ai-cloud.ceydavatansever.workers.dev';
+function cloudRelaySettings(){const x=vaultConfig?.cloudRelay;return x&&relayBase(x.url)&&validRelayToken(x.token)?{url:relayBase(x.url),token:x.token}:null}
+function cloudLLMRequestBody(owner,history,text){
+ const raw=String(text||'').trim();
+ if(!assistantHybridEligible(raw))throw Error('Bu istek cihazında kalmalı. Gizli bilgi ve aile kayıtları buluta gönderilmez.');
+ const style=({Alican:'analytic',Ceyda:'warm',Aslıhan:'simple',Ömer:'playful','Yusuf Alp':'energetic'})[owner]||'clear';
+ let total=raw.length;const pairs=[];
+ for(const p of (Array.isArray(history)?history:[]).slice(-3).reverse()){
+  if(typeof p?.question!=='string'||typeof p?.answer!=='string'||!assistantHybridEligible(p.question))break;
+  const q=p.question.slice(0,1000),a=p.answer.slice(0,1200);
+  if(!a.trim()||total+q.length+a.length>5500)break;
+  pairs.unshift([{role:'user',content:q},{role:'assistant',content:a}]);total+=q.length+a.length;
+ }
+ return {style,messages:[...pairs.flat(),{role:'user',content:raw}]}
+}
+async function cloudLLMFetch(connection,owner,history,text,signal,request=webRelayRequest){
+ const body=cloudLLMRequestBody(owner,history,text);
+ const result=await request(connection,'/api/cloud-chat',body,signal);
+ if(result?.model!==AILEM_CLOUD_MODEL||typeof result.answer!=='string'||!result.answer.trim()||result.answer.length>8000||/<\/?think\b/i.test(result.answer))throw Error('Bulut modeli beklenen yanıtı vermedi.');
+ return {text:result.answer,limited:result.limited===true};
+}

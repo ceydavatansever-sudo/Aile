@@ -166,6 +166,29 @@ async function run(){
    assert.equal(await page.evaluate(()=>mockLLM.filter(x=>x.action==='generate').length),2);
    await page.getByRole('button',{name:'Durdur / belleği boşalt',exact:true}).click();
    assert(await page.getByText('Model durduruldu. Yeniden başlatabilirsin.',{exact:true}).first().isVisible());
+   // Cloud option has separate configuration and requires opt-in; no model weights load.
+   await page.evaluate(()=>{vaultConfig.cloudRelay={url:'https://fake.example.workers.dev',token:'testtoken123456789012345678901234567890'};globalThis.mockCloud=[];webRelayRequest=async(connection,path,body)=>{mockCloud.push({path,body});return {answer:'Bulut deneme yanıtı',model:AILEM_CLOUD_MODEL}}});
+   page.once('dialog',dialog=>dialog.dismiss());
+   await page.locator('#assistant-engine').selectOption('cloud');
+   assert.equal(await page.locator('#assistant-engine').inputValue(),'llm');
+   page.once('dialog',dialog=>dialog.accept());
+   await page.locator('#assistant-engine').selectOption('cloud');
+   assert(await page.locator('.cloud-ai-settings').isVisible());
+   const modelCalls=await page.evaluate(()=>mockLLM.length);
+   await ask('Fatih Sultan Mehmet kimdir?');
+   await page.getByText('Bulut deneme yanıtı',{exact:true}).waitFor();
+   assert.equal(await page.evaluate(()=>mockCloud.length),1);
+   assert.equal(await page.evaluate(()=>mockCloud[0].body.style),'playful');
+   assert.deepEqual(await page.evaluate(()=>mockCloud[0].body.messages),[{role:'user',content:'Fatih Sultan Mehmet kimdir?'}]);
+   await ask('Devam et');
+   await page.waitForFunction(()=>mockCloud.length===2);
+   assert.equal(await page.evaluate(()=>mockCloud.at(-1).body.messages.length),3);
+   await ask('Alışveriş listesine portakal ekle');
+   assert(await page.getByRole('button',{name:'Onayla ve kaydet',exact:true}).isVisible());
+   await page.getByRole('button',{name:'Vazgeç',exact:true}).click();
+   await ask('Aile mesajlarını oku');
+   assert.equal(await page.evaluate(()=>mockCloud.length),2);
+   assert.equal(await page.evaluate(()=>mockLLM.length),modelCalls);
    assert.deepEqual(errors,[]);await context.close()
   }
   console.log('PASS: Chromium desktop/mobile viewport, bounded DOM, history navigation/draft, new arrivals, deep search/reaction, album paging, unchanged media, personalized local AI, consent and engine switching.');
