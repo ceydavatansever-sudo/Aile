@@ -35,6 +35,49 @@ assert.equal(call('Alican','Görev oluştur: Kitap oku | yarın | 18:00 | Ömer'
 for(const txt of ['Alışveriş listesine süt ekleme','Bütün mesajları sil','Görev oluştur: Hatalı | 2027-99-99 | 18:00','Oylama oluştur: Test | aynı | aynı','Alışveriş listesine <script> sil','Mars kaç kilometre uzaklıkta?','Alışveriş listesine ekle:','x'.repeat(1601)]){
  assert.equal(call('Alican',txt).type,'answer',txt.slice(0,80));
 }
+// Unseen natural-language examples, multi-turn prompts and bounded educational retrieval.
+const reset=()=>run('globalThis.dialogue=localAIState()');
+const say=(txt,owner='Alican')=>{Object.assign(ctx,{txt,owner});return run("localAIDialogue(owner,txt,false,'2027-01-02',dialogue,new Date(2027,0,2,14,30))")};
+reset();
+assert.match(say('Fotosentez nedir?').text,/karbondioksit/);
+assert.match(say('Bir örnek ver').text,/fasulye/);
+assert.match(say('Fotosentezi açıklar mısın?').text,/karbondioksit/);
+assert.match(say('Fotosentezz nedir?').text,/karbondioksit/);
+assert.match(say('Daha basit anlat').text,/fabrika/);
+assert.match(say('(8+4)*3 kaç eder?').text,/36/);
+assert.match(say('Sonucu 2 ile çarp').text,/72/);
+assert.match(say('80 yüzde 25 kaç eder').text,/20/);
+assert.match(say('12 ile 6 çarp').text,/72/);
+assert.match(say('7 / 0').text,/Sıfıra/);
+assert.match(say('3 kilometre kaç metre').text,/3\.000 m/);
+assert.match(say('2 kg kaç litre').text,/farklı/);
+assert.match(say('Bugün hangi gün').text,/Cumartesi/);
+assert.match(say('Saat kaç').text,/14:30/);
+assert.match(say('Kitap İngilizcesi ne').text,/book/);
+assert.match(say('Cat Türkçede nedir').text,/kedi/);
+assert.match(say('Bana soru sor').text,/başkenti/);
+assert.match(say('Ankara').text,/Doğru cevap/);
+assert.equal(say('Ekmeği alışveriş listesine yazar mısın?').plan.action,'add_shopping');
+let plan=say('Yarın saat 18’de aile yemeği var, takvime yaz').plan;
+assert.equal(plan.fields.title,'aile yemeği');assert.equal(plan.fields.time,'18:00');assert.equal(plan.fields.date,'2027-01-03');
+assert.match(say('Takvime bir etkinlik ekle').text,/adı ne/);
+assert.match(say('Aile pikniği').text,/Hangi gün/);
+assert.match(say('Bilinmeyen tarih 99').text,/Tarihi anlayamadım/);
+plan=say('Yarın saat 17:30').plan;
+assert.equal(plan.fields.title,'Aile pikniği');assert.equal(plan.fields.date,'2027-01-03');assert.equal(plan.fields.time,'17:30');
+plan=say('Ömer için yarın kitap okuma görevi oluştur').plan;
+assert.equal(plan.fields.assigned,'Ömer');assert.equal(plan.fields.title,'kitap okuma');
+assert.equal(say('Not et: Yarın kitap getir').plan.fields.text,'Yarın kitap getir');
+assert.match(say('Aile oylaması oluştur').text,/sorusu ne/);
+assert.match(say('Ne yiyelim?').text,/seçenek/);
+assert.equal(say('Pizza | Makarna').plan.action,'create_poll');
+for(const txt of ['Alışveriş listesine süt eklemeni istemiyorum','Takvime etkinlik eklemeyelim','Bütün mesajları sil','Diyelim alışveriş listesine süt ekle','Hesabın şifresini söyle','Mars kaç kilometre uzaklıkta?','alert(1)','1+globalThis.fetch()']){
+ assert.equal(say(txt).type,'answer',txt);
+}
+assert.match(say('Takvime bir etkinlik ekle').text,/adı ne/);say('Vazgeç');assert.equal(run('dialogue.draft'),null);
+say('Takvime bir etkinlik ekle');assert.match(say('Fotosentez nedir?').text,/karbondioksit/);assert.equal(run('dialogue.draft'),null);
+reset();assert.equal(run('dialogue.topic'),null);assert.equal(run('dialogue.math'),null);
+
 assert.equal(run('Object.keys(data.familyItems).length'),0,'Planning must not write');
 (async()=>{
  run("view='assistant';globalThis.s={owner:user,config:vaultConfig,pending:null,busy:false};assistantSession=s;globalThis.plan=localAIAnswer(user,'Alışveriş listesine süt ekle').plan");
@@ -43,5 +86,5 @@ assert.equal(run('Object.keys(data.familyItems).length'),0,'Planning must not wr
  assert.equal(run('Object.keys(data.familyItems).length'),1);
  assert.equal(await run('assistantApply(s,plan)'),false,'Consent consumed once');
  run("s.pending=plan;user=names[1]");assert.equal(await run('assistantApply(s,plan)'),false,'No cross-account consent');
- console.log('PASS: five personalized styles, opt-in banter, read/validated write commands, no automatic writes/network, one-time account-bound confirmation.');
+ console.log('PASS: personalized styles, opt-in banter, Turkish dialogue/clarification, education, arithmetic, units, local time, quiz, safe consent and no network.');
 })().catch(e=>{console.error(e);process.exitCode=1});

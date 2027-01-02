@@ -151,12 +151,12 @@ async function assistantApply(s,plan){
 }
 function assistantPanel(){
  if(!user||!vaultKey)return login();
- assistantCancel();view='assistant';header();const s={owner:user,config:vaultConfig,controller:null,pending:null,busy:false,engine:'local',banter:false};assistantSession=s;
- const panel=el('div',undefined,'family-section ailem-assistant'),status=el('p','','panel-status assistant-status'),settings=el('details',undefined,'ai-settings assistant-settings'),settingsStatus=el('p','','panel-status'),chatList=el('div',undefined,'assistant-thread'),form=el('form',undefined,'assistant-form'),input=el('textarea'),submit=el('button','Gönder'),clear=tinyButton('Sohbeti temizle',()=>{if(!assistantLive(s)||s.busy)return;s.pending=null;chatList.replaceChildren();status.textContent='Yeni bir istek yazabilirsin.'});
+ assistantCancel();view='assistant';header();const s={owner:user,config:vaultConfig,controller:null,pending:null,busy:false,engine:'local',banter:false,dialogue:localAIState()};assistantSession=s;
+ const panel=el('div',undefined,'family-section ailem-assistant'),status=el('p','','panel-status assistant-status'),settings=el('details',undefined,'ai-settings assistant-settings'),settingsStatus=el('p','','panel-status'),chatList=el('div',undefined,'assistant-thread'),form=el('form',undefined,'assistant-form'),input=el('textarea'),submit=el('button','Gönder'),clear=tinyButton('Sohbeti temizle',()=>{if(!assistantLive(s)||s.busy)return;s.pending=null;s.dialogue=localAIState();chatList.replaceChildren();status.textContent='Yeni bir istek yazabilirsin.'});
  status.setAttribute('role','status');settingsStatus.setAttribute('role','status');chatList.setAttribute('aria-live','polite');chatList.setAttribute('aria-label','Asistan konuşması');
  const persona=localAIPersona(s.owner),engine=el('select'),engineLabel=el('label','Yapay zekâ modeli'),personaCard=el('section',undefined,'local-ai-profile'),modeText=el('p','','panel-help'),banterLabel=el('label',undefined,'theme-toggle local-ai-banter'),banter=el('input');
  engine.id='assistant-engine';engineLabel.htmlFor=engine.id;
- for(const [v,label] of [['local','Ailem AI 1.0 · Cihazda'],['gemini','Gemini · İnternet']]){const option=el('option',label);option.value=v;engine.append(option)}
+ for(const [v,label] of [['local','Ailem AI 1.1 · Cihazda'],['gemini','Gemini · İnternet']]){const option=el('option',label);option.value=v;engine.append(option)}
  engine.value='local';banter.type='checkbox';banter.id='local-ai-banter';banterLabel.append(banter,el('span','Takılma modu (sadece bu sohbet; isteyince “lan / mal” gibi şakalar)'));
  banterLabel.hidden=s.owner!=='Yusuf Alp';
  banter.onchange=()=>{if(assistantLive(s)&&s.owner==='Yusuf Alp'&&s.engine==='local'){s.banter=banter.checked;status.textContent=banter.checked?'Takılma modu açık. Yalnızca açıkça şaka istediğinde kullanılır.':'Takılma modu kapalı.'}};
@@ -201,8 +201,8 @@ function assistantPanel(){
   const no=tinyButton('Vazgeç',()=>{if(!assistantLive(s)||s.pending!==plan)return;s.pending=null;card.replaceChildren(el('p','İşlem iptal edildi. Hiçbir kayıt oluşturulmadı.'));status.textContent='Yeni bir istek yazabilirsin.'});
   card.append(yes,no);chatList.append(card);s.pending=plan;status.textContent='İşlem henüz yapılmadı. Onayını bekliyor.';
  }
- input.rows=3;input.maxLength=1600;input.placeholder='Örn. Alışveriş listesine iki litre süt ekle';input.setAttribute('aria-label','Asistana isteğini yaz');submit.type='submit';
- for(const example of ['Alışveriş listesine süt ekle','Takvime ekle: Aile yemeği | yarın | 18:00','Bugünkü takvimi göster','Açık görevleri göster','Oylama oluştur: Ne yiyelim? | Pizza | Makarna','Yardım'])examples.append(tinyButton(example,()=>{if(!s.busy){input.value=example;input.focus()}}));
+ input.rows=3;input.maxLength=1600;input.placeholder='Örn. Fotosentez nedir? veya Ekmeği alışveriş listesine ekler misin?';input.setAttribute('aria-label','Asistana isteğini yaz');submit.type='submit';
+ for(const example of ['Alışveriş listesine süt ekle','Takvime ekle: Aile yemeği | yarın | 18:00','Bugünkü takvimi göster','Açık görevleri göster','Oylama oluştur: Ne yiyelim? | Pizza | Makarna','Fotosentez nedir?','(8+4)*3 kaç eder?','Bana soru sor','Yardım'])examples.append(tinyButton(example,()=>{if(!s.busy){input.value=example;input.focus()}}));
  form.append(input,submit);
  form.onsubmit=async e=>{
   e.preventDefault();if(!assistantLive(s)||s.busy)return;
@@ -211,7 +211,7 @@ function assistantPanel(){
   if(s.engine==='local'){
    addBubble(text,'user');input.value='';submit.disabled=true;
    try{
-    const result=localAIAnswer(s.owner,text,s.banter,dateKey());
+    const result=localAIDialogue(s.owner,text,s.banter,dateKey(),s.dialogue);
     if(result.type==='answer'){addBubble(result.text);status.textContent='Yanıt cihazında hazırlandı.'}
     else if(ASSISTANT_READS.has(result.plan.action))showList(result.plan);
     else propose(result.plan);
@@ -234,13 +234,13 @@ function assistantPanel(){
  };
  function updateEngine(){
   const local=s.engine==='local';personaCard.hidden=!local;settings.hidden=local;settings.open=!local&&!relaySettings();
-  modeText.textContent=local?'Ailem AI kendi eğitilmiş Türkçe komut modelimizdir; internet gerekmez. Genel amaçlı bir sohbet modeli değildir. Kayıt işlemleri onayını bekler.':'Yalnızca yazdığın istek Gemini’ye gönderilir. Mevcut aile kayıtları, şifreler ve mesajlar gönderilmez. Kayıt işlemleri onayını bekler.';
+  modeText.textContent=local?'Ailem AI Türkçe istekleri ve kısa sohbet bağlamını anlamaya çalışır; cihazda çalışır. Aile işlerinin yanında temel bilgi, hesap, çeviri ve testleri destekler. Genel amaçlı bir dil modeli değildir; kayıt işlemleri onayını bekler.':'Yalnızca yazdığın istek Gemini’ye gönderilir. Mevcut aile kayıtları, şifreler ve mesajlar gönderilmez. Kayıt işlemleri onayını bekler.';
   status.textContent=local?'Cihazında çalışmaya hazır.':relaySettings()?'Gemini’ye bir istek yaz.':'Mevcut Gemini bağlantısını ayarla.';
  }
  engine.onchange=()=>{
   if(!assistantLive(s)||s.busy||s.pending){engine.value=s.engine;status.textContent='Önce devam eden işlemi bitir veya iptal et.';return}
   if(input.value.trim()&&!confirm('Model değişince gönderilmemiş taslak silinecek. Devam edilsin mi?')){engine.value=s.engine;return}
-  s.engine=engine.value==='gemini'?'gemini':'local';s.banter=false;banter.checked=false;input.value='';chatList.replaceChildren();updateEngine();
+  s.engine=engine.value==='gemini'?'gemini':'local';s.banter=false;s.dialogue=localAIState();banter.checked=false;input.value='';chatList.replaceChildren();updateEngine();
   if(s.engine==='local')addBubble(persona.greeting)
  };
  panel.append(examples,chatList,form,status,clear);app.append(panel);footer();updateEngine();addBubble(persona.greeting);

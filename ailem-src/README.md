@@ -1,4 +1,4 @@
-# Ailem 8.9.4 source layout
+# Ailem 8.9.5 source layout
 
 The published compatibility entry point remains `../Ailem_8_3.html`. The ordered source components are the maintainable source of truth for the generated single-file build. They share the existing global application scope intentionally; they are not isolated ES modules yet. This keeps current Android, iOS and Windows loaders and existing IndexedDB records compatible.
 
@@ -59,3 +59,9 @@ The web build is backward compatible with the 8.3 Worker. It displays actual ser
 - Read-only family lists are rendered locally. Writes use strict supported commands and existing field validation, frozen proposals, account-bound explicit consent, and the existing encrypted save/sync pipeline. No automatic actions, destructive operations, or command execution.
 - Gemini is preserved as a separately selected online engine; no automatic forwarding of unsupported prompts. Switching engines clears the conversation and joking mode. No Worker, encrypted vault format or native installer changes.
 - Reproduce model: `python3 ailem-src/train-local-ai.py` (or `--check`). Run `node ailem-src/local-ai-test.cjs` for inference, privacy and consent regression tests.
+
+## 8.9.5 Ailem AI 1.1 — natural-language dialogue
+- 345 synthetic Turkish phrases, 22 intent classes and a finite curated knowledge bank. The original learned naive Bayes classifier is combined with bounded extraction of titles, dates, times and assignees, and explicit multi-turn clarification.
+- Conversation-only state holds an incomplete request, previous educational topic, last arithmetic result and quiz question. Clearing the chat, switching model or account, or leaving the assistant clears the state. No private training or persistent AI conversation memory.
+- Additional skills: bounded arithmetic parser without eval; percentages, unit conversion, device date/time, 28 small educational explanations with follow-ups, 25-entry English/Turkish dictionary and 10-question quiz. Unsupported questions receive an honest limitation; there is no remote fallback.
+- No automatic records. Reuses existing validation and confirmation. Local AI needs no network once the app is loaded; opening the web page offline depends on caching and family sync still needs networking.

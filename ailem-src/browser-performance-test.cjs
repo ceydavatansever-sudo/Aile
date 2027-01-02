@@ -75,6 +75,18 @@ async function run(){
    await ask('Alışveriş listesine ekle: Elma');
    await page.getByRole('button',{name:'Vazgeç',exact:true}).click();
    assert.equal(await shoppingCount(),before+1);
+   // Natural-language dialogue and multi-turn clarification in real Chromium.
+   await ask('Fotosentez nedir?');
+   assert.match(await page.locator('.assistant-bubble.assistant-model').last().innerText(),/karbondioksit/);
+   await ask('Bir örnek ver');
+   assert.match(await page.locator('.assistant-bubble.assistant-model').last().innerText(),/fasulye/);
+   await ask('Takvime bir etkinlik ekle');
+   assert.match(await page.locator('.assistant-bubble.assistant-model').last().innerText(),/adı ne/);
+   await ask('Aile pikniği');
+   assert.match(await page.locator('.assistant-bubble.assistant-model').last().innerText(),/Hangi gün/);
+   await ask('Yarın saat 17:30');
+   assert(await page.getByRole('button',{name:'Onayla ve kaydet',exact:true}).isVisible());
+   await page.getByRole('button',{name:'Vazgeç',exact:true}).click();
    await page.evaluate(()=>{user='Yusuf Alp';assistantPanel()});
    assert(await page.locator('#local-ai-banter').isVisible());
    assert(!await page.locator('#local-ai-banter').isChecked());
