@@ -60,3 +60,7 @@ jobs:
           else
             node ailem-src/browser-performance-test.cjs
           fi
+
+      - name: Smoke test the built WebLLM runtime without downloading weights
+        if: hashFiles('ailem-llm/worker.js') != ''
+        run: node ailem-llm/worker-browser-test.cjs
