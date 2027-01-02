@@ -1,0 +1,9 @@
+{
+  "name": "ailem-local-llm-runtime",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {"build": "node build.mjs", "check": "node contract-test.mjs"},
+  "dependencies": {"@mlc-ai/web-llm": "0.2.89"},
+  "devDependencies": {"esbuild": "0.25.12"}
+}

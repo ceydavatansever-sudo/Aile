@@ -294,3 +294,10 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .ailem-assistant.assistant-large{font-size:1.15rem;line-height:1.6}
 .assistant-large button,.assistant-large textarea,.assistant-large select,.assistant-large .assistant-examples button{font-size:1rem;min-height:48px}
 .assistant-large .assistant-bubble p,.assistant-large .panel-help{font-size:1.08rem;line-height:1.6}
+
+/* Local neural-model setup, explicit resource controls and streaming text. */
+.local-llm-box{display:grid;gap:10px;padding:14px;border:1px solid var(--t-border-cbd9d0);background:var(--t-bg-f5faf7);border-radius:14px;margin:12px 0}
+.local-llm-box[hidden],.local-llm-box progress[hidden]{display:none}
+.local-llm-box progress{width:100%;height:18px}
+.llm-controls{display:flex;flex-wrap:wrap;gap:8px}.llm-controls button{min-height:44px}
+.assistant-bubble p{overflow-wrap:anywhere;white-space:pre-wrap}

@@ -1,11 +1,11 @@
 name: Ailem web regression tests
 on:
   push:
-    branches: [main, ailem-8-9-3-perf, ailem-8-9-4-local-ai, ailem-8-9-5-dialogue, ailem-8-9-6-hybrid]
-    paths: ['ailem-src/**', 'server/**', 'Ailem_8_3.html', 'ailem-updates.json', '.github/workflows/ailem-web-tests.yml']
+    branches: [main, ailem-8-9-3-perf, ailem-8-9-4-local-ai, ailem-8-9-5-dialogue, ailem-8-9-6-hybrid, ailem-9-0-0-local-llm]
+    paths: ['ailem-src/**', 'ailem-llm/**', 'server/**', 'Ailem_8_3.html', 'ailem-updates.json', '.github/workflows/ailem-web-tests.yml']
   pull_request:
     branches: [main]
-    paths: ['ailem-src/**', 'server/**', 'Ailem_8_3.html', 'ailem-updates.json', '.github/workflows/ailem-web-tests.yml']
+    paths: ['ailem-src/**', 'ailem-llm/**', 'server/**', 'Ailem_8_3.html', 'ailem-updates.json', '.github/workflows/ailem-web-tests.yml']
 permissions:
   contents: read
 jobs:
@@ -29,6 +29,7 @@ jobs:
           node ailem-src/maintenance-test.cjs
           node ailem-src/performance-test.cjs
           node ailem-src/local-ai-test.cjs
+          node ailem-llm/worker-test.cjs
           node server/integration-test.mjs
           node server/integration-test.mjs --worker-89
           node server/security-8-9-test.mjs

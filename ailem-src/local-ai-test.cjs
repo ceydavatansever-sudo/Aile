@@ -97,8 +97,25 @@ const prompt=run("assistantHybridPrompt('Aslıhan','Bir örnek ver',prior)");
 assert.match(prompt,/Saygılı hitap/);assert.match(prompt,/ONCEKI_CEVRIMICI_KONUSMA/);assert(!prompt.includes('Aslıhan'));assert(!prompt.includes('Alican'));
 assert(!run("assistantHybridPrompt('Aslıhan','Fransa’nın başkenti neresi?',prior)").includes('ONCEKI_CEVRIMICI_KONUSMA'));
 
+// Real local-model client contract (mock dedicated worker; no GPU or external model files here).
+assert.equal(run("localLLMProfile('light').bytes"),950000000);
+assert.equal(run("localLLMProfile('unknown')"),null);
+run("globalThis.h=[];for(let i=0;i<10;i++)h=localLLMRemember(h,'Soru '+i,'Yanıt '+i)");
+assert.equal(run('h.length'),3);
+const historyMessages=run("localLLMBuildMessages('Aslıhan',h,'Biraz daha anlat')");
+assert.equal(historyMessages[0].role,'system');assert.match(historyMessages[0].content,/Saygılı/);
+assert.equal(historyMessages.at(-1).content,'Biraz daha anlat');assert(historyMessages.length<=8);
+assert(!historyMessages[0].content.includes('Aslıhan'));
+assert.equal(run("localLLMPanelRoute({owner:'Alican',dialogue:localAIState(),banter:false},'Bana bir hikaye yaz')"),null);
+assert.equal(run("localLLMPanelRoute({owner:'Alican',dialogue:localAIState(),banter:false},'Alışveriş listesine süt ekle').plan.action"),'add_shopping');
+
 assert.equal(run('Object.keys(data.familyItems).length'),0,'Planning must not write');
 (async()=>{
+ run("globalThis.fake={sent:[],closed:false,postMessage(x){this.sent.push(x)},terminate(){this.closed=true}};globalThis.client=new AilemLLMClient(()=>fake);globalThis.updates=[];globalThis.request=client.request('generate',{model:'light',messages:localLLMBuildMessages(user,[],'Test')},x=>updates.push(x))");
+ run("fake.onmessage({data:{id:123,type:'result',text:'stale'}});fake.onmessage({data:{id:1,type:'token',text:'Yerel'}});fake.onmessage({data:{id:1,type:'result',text:'Yerel cevap'}})");
+ assert.equal((await run('request')).text,'Yerel cevap');assert.equal(run('updates.length'),1);
+ run("globalThis.cancelled=client.request('load',{model:'light',download:false});client.dispose()");
+ await assert.rejects(run('cancelled'),/durduruldu/);assert(run('fake.closed'));
  const answer=await run("assistantHybridFetch({token:'SYNTHETIC_NOT_IN_PROMPT'},'Aslıhan','Fatih Sultan Mehmet kimdir?',null,null,async(connection,path,body)=>{if(path!=='/api/chat'||body.messages.length!==1||body.messages[0].text.includes(connection.token))throw Error('Unexpected outbound payload');return {answer:JSON.stringify({type:'answer',text:'Deneme yanıtı'})}})");
  assert.equal(answer,'Deneme yanıtı');
  await assert.rejects(run("assistantHybridFetch({},'Alican','Fatih Sultan Mehmet kimdir?',null,null,async()=>({answer:JSON.stringify({type:'action',action:'add_shopping',args:{title:'Elma',text:''}})}))"),/yalnızca cevap/);

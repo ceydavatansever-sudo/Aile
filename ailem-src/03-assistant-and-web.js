@@ -64,7 +64,7 @@ const ASSISTANT_ACTIONS=Object.freeze({
 });
 const ASSISTANT_READS=new Set(['list_today','list_shopping','list_tasks']);
 function assistantCancel(){
- const s=assistantSession;assistantSession=null;if(s){s.controller?.abort();s.pending=null;s.busy=false}
+ const s=assistantSession;assistantSession=null;if(s){s.controller?.abort();localLLMClose(s);s.pending=null;s.busy=false}
 }
 function assistantLive(s){return assistantSession===s&&!!vaultKey&&!locking&&user===s.owner&&vaultConfig===s.config&&view==='assistant'}
 function assistantPrompt(text,today){
@@ -206,18 +206,53 @@ async function assistantHybridFetch(connection,owner,question,previous,signal,re
 }
 function assistantPanel(){
  if(!user||!vaultKey)return login();
- assistantCancel();view='assistant';header();const s={owner:user,config:vaultConfig,controller:null,pending:null,busy:false,engine:'local',banter:false,dialogue:localAIState(),hybridHistory:null};assistantSession=s;
- const panel=el('div',undefined,'family-section ailem-assistant'),status=el('p','','panel-status assistant-status'),settings=el('details',undefined,'ai-settings assistant-settings'),settingsStatus=el('p','','panel-status'),chatList=el('div',undefined,'assistant-thread'),form=el('form',undefined,'assistant-form'),input=el('textarea'),submit=el('button','Gönder'),clear=tinyButton('Sohbeti temizle',()=>{if(!assistantLive(s)||s.busy)return;s.pending=null;s.dialogue=localAIState();s.hybridHistory=null;chatList.replaceChildren();status.textContent='Yeni bir istek yazabilirsin.'});
+ assistantCancel();view='assistant';header();const s={owner:user,config:vaultConfig,controller:null,pending:null,busy:false,engine:'local',banter:false,dialogue:localAIState(),hybridHistory:null,llmClient:null,llmModel:'light',llmReady:false,llmHistory:[],llmOp:0};assistantSession=s;
+ const panel=el('div',undefined,'family-section ailem-assistant'),status=el('p','','panel-status assistant-status'),settings=el('details',undefined,'ai-settings assistant-settings'),settingsStatus=el('p','','panel-status'),chatList=el('div',undefined,'assistant-thread'),form=el('form',undefined,'assistant-form'),input=el('textarea'),submit=el('button','Gönder'),clear=tinyButton('Sohbeti temizle',()=>{if(!assistantLive(s)||s.busy)return;s.pending=null;s.dialogue=localAIState();s.hybridHistory=null;s.llmHistory=[];chatList.replaceChildren();status.textContent='Yeni bir istek yazabilirsin.'});
  status.setAttribute('role','status');settingsStatus.setAttribute('role','status');chatList.setAttribute('aria-live','polite');chatList.setAttribute('aria-label','Asistan konuşması');
  const persona=localAIPersona(s.owner),engine=el('select'),engineLabel=el('label','Yapay zekâ modeli'),personaCard=el('section',undefined,'local-ai-profile'),modeText=el('p','','panel-help'),banterLabel=el('label',undefined,'theme-toggle local-ai-banter'),banter=el('input');
  engine.id='assistant-engine';engineLabel.htmlFor=engine.id;
- for(const [v,label] of [['local','Ailem AI 1.2 · Cihazda'],['hybrid','Ailem AI + Gemini · Akıllı destek'],['gemini','Gemini · İnternet']]){const option=el('option',label);option.value=v;engine.append(option)}
+ for(const [v,label] of [['local','Ailem AI · Hızlı yerel komutlar'],['llm','Ailem AI 2.0 · Yerel dil modeli'],['hybrid','Ailem AI + Gemini · Akıllı destek'],['gemini','Gemini · İnternet']]){const option=el('option',label);option.value=v;engine.append(option)}
  engine.value='local';banter.type='checkbox';banter.id='local-ai-banter';banterLabel.append(banter,el('span','Takılma modu (sadece bu sohbet; isteyince “lan / mal” gibi şakalar)'));
  banterLabel.hidden=s.owner!=='Yusuf Alp';
  banter.onchange=()=>{if(assistantLive(s)&&s.owner==='Yusuf Alp'&&s.engine!=='gemini'){s.banter=banter.checked;status.textContent=banter.checked?'Takılma modu açık. Yalnızca açıkça şaka istediğinde kullanılır.':'Takılma modu kapalı.'}};
  personaCard.append(el('strong','Sana özel mod: '+persona.label),el('p',persona.intro),banterLabel);
  if(s.owner==='Aslıhan')panel.classList.add('assistant-large');
  panel.append(sectionTop('✦','Ailem AI'),engineLabel,engine,personaCard,modeText);
+ const llmBox=el('section',undefined,'local-llm-box'),llmSelect=el('select'),llmLabel=el('label','Dil modeli'),llmInfo=el('p','','panel-help'),llmStatus=el('p','Model henüz başlatılmadı.','panel-status'),llmProgress=el('progress'),llmButtons=el('div',undefined,'llm-controls');
+ llmBox.hidden=true;llmStatus.setAttribute('role','status');llmProgress.max=1;llmProgress.value=0;llmProgress.hidden=true;
+ llmSelect.id='ailem-llm-model';llmLabel.htmlFor=llmSelect.id;
+ for(const key of Object.keys(AILEM_LLM_PROFILES)){const opt=el('option',localLLMProfile(key).label);opt.value=key;llmSelect.append(opt)}
+ function llmClient(){if(!s.llmClient||s.llmClient.closed)s.llmClient=new AilemLLMClient();return s.llmClient}
+ function llmInfoUpdate(){const p=localLLMProfile(s.llmModel);llmInfo.textContent=p.download+' ilk model indirme · '+p.gpu+'. WebGPU destekleyen tarayıcı ve yeterli boş alan gerekir. Model yüklendikten sonra cevaplar cihazda hazırlanır; konuşmalar Gemini’ye gönderilmez.'}
+ function llmSetBusy(v){s.busy=v;llmSelect.disabled=engine.disabled=submit.disabled=v;llmProbe.disabled=llmDownload.disabled=llmCached.disabled=llmDelete.disabled=v;llmStop.disabled=!v&&!s.llmReady}
+ function llmReset(msg){localLLMClose(s);llmProgress.hidden=true;llmSetBusy(false);llmStatus.textContent=msg;status.textContent=msg}
+ async function llmOperation(action,download=false){
+  if(!assistantLive(s)||s.engine!=='llm'||s.busy)return;
+  const prof=localLLMProfile(s.llmModel);
+  if(action==='load'&&download&&!confirm(prof.label+' modeli '+prof.download+' veri indirebilir. Kablosuz bağlantı ve boş depolama alanı önerilir. İndirme başlasın mı?'))return;
+  if(action==='delete'&&!confirm('Yalnızca seçili dil modelinin cihazdaki önbelleğini kaldırmak istiyor musun? Aile mesajları ve kayıtları silinmez.'))return;
+  const op=++s.llmOp;llmSetBusy(true);if(action!=='probe')s.llmReady=false;
+  llmStatus.textContent=action==='probe'?'Cihaz ve model önbelleği kontrol ediliyor…':action==='delete'?'Model önbelleği kaldırılıyor…':download?'Model indiriliyor ve hazırlanıyor…':'Model çevrimdışı önbellekten hazırlanıyor…';
+  llmProgress.hidden=action!=='load';llmProgress.value=0;
+  try{
+   const client=llmClient();const result=await client.request(action,{model:s.llmModel,download},update=>{
+    if(!assistantLive(s)||s.llmOp!==op)return;if(update.type==='progress'){llmProgress.value=update.progress;llmStatus.textContent='Model hazırlanıyor: '+Math.round(update.progress*100)+'%'}
+   },action==='load'?20*60*1000:action==='probe'?25000:90000);
+   if(!assistantLive(s)||s.llmOp!==op)return;
+   if(action==='probe'){
+    const available=Number.isFinite(result.quota)&&Number.isFinite(result.usage)?Math.max(0,result.quota-result.usage):null;
+    const free=available===null?'':(' Tarayıcı kotasında yaklaşık '+(available/1e9).toFixed(1)+' GB boş alan var.');
+    llmStatus.textContent=(result.gpu?'WebGPU kullanılabilir görünüyor. Gerçek performans açılışta sınanır.':'WebGPU bulunamadı. Chrome/Edge deneyebilir veya hızlı yerel AI’yi kullanabilirsin.')+(result.cached?' Model ağırlıkları önbellekte görünüyor; çevrimdışı başlatmayı dene.':' Model ağırlıkları henüz önbellekte değil.')+free;
+    if(available!==null&&!result.cached&&available<prof.bytes)llmStatus.textContent+=' Depolama yetersiz olabilir.';
+   }else if(action==='delete'){s.llmHistory=[];llmStatus.textContent='Seçili model önbelleği kaldırıldı. Aile verileri korunuyor.'}
+   else if(result.ready===true&&result.model===s.llmModel){s.llmReady=true;s.llmHistory=[];llmStatus.textContent='Yerel dil modeli hazır. Artık bağlantı olmadan soru sorabilirsin.';status.textContent='Ailem AI 2.0 hazır.'}
+   else throw Error('Model beklenen yanıtı vermedi.');
+  }catch(e){if(assistantLive(s)&&s.llmOp===op){if(action==='load')s.llmReady=false;llmStatus.textContent=String(e.message||'Model başlatılamadı.').slice(0,260)+' Hızlı yerel AI’yi kullanabilirsin.'}}
+  finally{if(assistantLive(s)&&s.llmOp===op){llmProgress.hidden=true;llmSetBusy(false)}}
+ }
+ const llmProbe=tinyButton('Cihazı kontrol et',()=>llmOperation('probe')),llmDownload=tinyButton('Modeli indir ve başlat',()=>llmOperation('load',true),'assistant-primary'),llmCached=tinyButton('Önbellekten başlat',()=>llmOperation('load',false)),llmDelete=tinyButton('Modeli kaldır',()=>llmOperation('delete')),llmStop=tinyButton('Durdur / belleği boşalt',()=>llmReset('Model durduruldu. Yeniden başlatabilirsin.'));llmStop.disabled=true;
+ llmSelect.onchange=()=>{if(s.busy){llmSelect.value=s.llmModel;return}if(!localLLMProfile(llmSelect.value)){llmSelect.value=s.llmModel;return}llmReset('Model değiştirildi. Yeni modeli başlat.');s.llmModel=llmSelect.value;llmInfoUpdate()};
+ llmButtons.append(llmProbe,llmDownload,llmCached,llmStop,llmDelete);llmBox.append(el('strong','Yerel dil modeli · Deneme'),llmLabel,llmSelect,llmInfo,llmButtons,llmProgress,llmStatus);llmInfoUpdate();panel.append(llmBox);
  settings.append(el('summary','Gemini bağlantısı'));
  const url=el('input'),token=el('input');url.type='url';url.value=relaySettings()?.url||DEFAULT_AI_WORKER;url.maxLength=300;url.autocomplete='off';token.type='password';token.value=relaySettings()?.token||'';token.maxLength=128;token.autocomplete='off';token.placeholder='AILEM_ACCESS_TOKEN';settings.open=false;
  const urlLabel=el('label','Worker adresi'),tokenLabel=el('label','Ailem bağlantı anahtarı (Gemini API anahtarı değil)');url.id='assistant-worker-url';token.id='assistant-worker-token';urlLabel.htmlFor=url.id;tokenLabel.htmlFor=token.id;
@@ -263,6 +298,26 @@ function assistantPanel(){
   e.preventDefault();if(!assistantLive(s)||s.busy)return;
   if(s.pending){status.textContent='Önce bekleyen işlemi onayla veya iptal et.';return;}
   const text=input.value.trim();if(!text||text.length>1600){status.textContent='1–1600 karakterlik bir istek yaz.';return;}
+  if(s.engine==='llm'){
+   const deterministic=localLLMPanelRoute(s,text);
+   if(deterministic){addBubble(text,'user');input.value='';s.llmHistory=[];
+    if(deterministic.type==='answer'){addBubble(deterministic.text,'model','Yerel aile aracı');status.textContent='Yanıt cihazında hazırlandı.'}
+    else if(ASSISTANT_READS.has(deterministic.plan.action))showList(deterministic.plan);else propose(deterministic.plan);
+    return
+   }
+   if(!s.llmReady||!s.llmClient||s.llmClient.closed){status.textContent='Önce yerel dil modelini başlat. İlk kurulumda model indirilir.';return}
+   const op=++s.llmOp;llmSetBusy(true);addBubble(text,'user');input.value='';status.textContent='Yerel dil modeli cevap üretiyor…';
+   const bubble=addBubble('','model','Cihazdaki dil modeli'),paragraph=bubble.querySelector('p');
+   try{
+    const messages=localLLMBuildMessages(s.owner,s.llmHistory,text);
+    const result=await s.llmClient.request('generate',{model:s.llmModel,messages},update=>{if(assistantLive(s)&&s.llmOp===op&&update.type==='token')paragraph.textContent=update.text},4*60*1000);
+    if(!assistantLive(s)||s.llmOp!==op)return;
+    if(typeof result.text!=='string'||!result.text.trim()||result.text.length>8000)throw Error('Model geçersiz veya boş yanıt verdi.');
+    paragraph.textContent=result.text;s.llmHistory=localLLMRemember(s.llmHistory,text,result.text);status.textContent=result.finish==='length'?'Yanıt modelin uzunluk sınırında tamamlandı.':'Yanıt cihazında hazırlandı.';
+   }catch(e){if(assistantLive(s)&&s.llmOp===op){paragraph.textContent='Yanıt tamamlanamadı.';status.textContent=String(e.message||'Model yanıt veremedi.').slice(0,230);if(s.llmClient?.closed)s.llmReady=false;input.value=text}}
+   finally{if(assistantLive(s)&&s.llmOp===op)llmSetBusy(false)}
+   return
+  }
   if(s.engine!=='gemini'){
    addBubble(text,'user');input.value='';submit.disabled=true;
    let controller=null,timer=null;
@@ -305,16 +360,16 @@ function assistantPanel(){
   finally{clearTimeout(timer);if(assistantLive(s)){s.busy=false;s.controller=null;submit.disabled=test.disabled=engine.disabled=false}}
  };
  function updateEngine(){
-  const local=s.engine==='local',hybrid=s.engine==='hybrid';personaCard.hidden=s.engine==='gemini';settings.hidden=local;settings.open=!local&&!relaySettings();
-  modeText.textContent=local?'Ailem AI Türkçe istekleri ve kısa sohbet bağlamını anlamaya çalışır; cihazda çalışır. Aile işlerinin yanında temel bilgi, hesap, çeviri ve testleri destekler. Genel amaçlı bir dil modeli değildir; kayıt işlemleri onayını bekler.':hybrid?'Önce cihazdaki Ailem AI yanıtlar. Bilmediği sorularda yazdığın soru Gemini’ye gönderilir; sadece çevrimiçi bir yanıtı takip eden soruda önceki çevrimiçi soru ve cevap da kullanılır. Aile kayıtları ve yerel sohbet otomatik gönderilmez. Özel bilgilerini yazma. İnternet yoksa yerel AI devam eder.':'Yalnızca yazdığın istek Gemini’ye gönderilir. Mevcut aile kayıtları, şifreler ve mesajlar gönderilmez. Kayıt işlemleri onayını bekler.';
-  status.textContent=local?'Cihazında çalışmaya hazır.':hybrid?(relaySettings()?'Ailem AI hazır; gerektiğinde Gemini desteği kullanılacak.':'Ailem AI hazır; Gemini desteği için bağlantıyı ayarla.'):(relaySettings()?'Gemini’ye bir istek yaz.':'Mevcut Gemini bağlantısını ayarla.');
+  const local=s.engine==='local',hybrid=s.engine==='hybrid',llm=s.engine==='llm';personaCard.hidden=s.engine==='gemini';settings.hidden=local||llm;settings.open=!local&&!llm&&!relaySettings();llmBox.hidden=!llm;
+  modeText.textContent=llm?'Açık ağırlıklı Qwen modelini WebGPU ile cihazında çalıştır. İlk model indirmesinden sonra hazır modelle internetsiz sohbet edebilirsin. Genel amaçlı bir dil modeli olsa da hata yapabilir; aile verileri ve eylemler modele açılmaz.':local?'Ailem AI Türkçe istekleri ve kısa sohbet bağlamını anlamaya çalışır; cihazda çalışır. Aile işlerinin yanında temel bilgi, hesap, çeviri ve testleri destekler. Genel amaçlı bir dil modeli değildir; kayıt işlemleri onayını bekler.':hybrid?'Önce cihazdaki Ailem AI yanıtlar. Bilmediği sorularda yazdığın soru Gemini’ye gönderilir; sadece çevrimiçi bir yanıtı takip eden soruda önceki çevrimiçi soru ve cevap da kullanılır. Aile kayıtları ve yerel sohbet otomatik gönderilmez. Özel bilgilerini yazma. İnternet yoksa yerel AI devam eder.':'Yalnızca yazdığın istek Gemini’ye gönderilir. Mevcut aile kayıtları, şifreler ve mesajlar gönderilmez. Kayıt işlemleri onayını bekler.';
+  status.textContent=llm?'Önce cihazı kontrol et ve bir dil modeli başlat.':local?'Cihazında çalışmaya hazır.':hybrid?(relaySettings()?'Ailem AI hazır; gerektiğinde Gemini desteği kullanılacak.':'Ailem AI hazır; Gemini desteği için bağlantıyı ayarla.'):(relaySettings()?'Gemini’ye bir istek yaz.':'Mevcut Gemini bağlantısını ayarla.');
  }
  engine.onchange=()=>{
   if(!assistantLive(s)||s.busy||s.pending){engine.value=s.engine;status.textContent='Önce devam eden işlemi bitir veya iptal et.';return}
   if(input.value.trim()&&!confirm('Model değişince gönderilmemiş taslak silinecek. Devam edilsin mi?')){engine.value=s.engine;return}
-  const next=['local','hybrid','gemini'].includes(engine.value)?engine.value:'local';
+  const next=['local','llm','hybrid','gemini'].includes(engine.value)?engine.value:'local';
   if(next==='hybrid'&&!confirm('Gemini desteği açılsın mı? Yerel AI’nin yanıtlayamadığı sorular ve yalnızca çevrimiçi yanıtın takip sorusundaki önceki çevrimiçi konuşma, mevcut Gemini Worker üzerinden gönderilir. Gizli bilgilerini yazma. Bu tercih yalnızca bu sohbet için geçerlidir.')){engine.value=s.engine;return}
-  s.engine=next;s.banter=false;s.dialogue=localAIState();s.hybridHistory=null;banter.checked=false;input.value='';chatList.replaceChildren();updateEngine();
+  if(s.engine==='llm')localLLMClose(s);s.engine=next;s.banter=false;s.dialogue=localAIState();s.hybridHistory=null;s.llmHistory=[];banter.checked=false;input.value='';chatList.replaceChildren();updateEngine();if(s.engine==='llm'){llmStatus.textContent='Model henüz başlatılmadı.';llmSetBusy(false)}
   if(s.engine!=='gemini')addBubble(persona.greeting)
  };
  panel.append(examples,chatList,form,status,clear);app.append(panel);footer();updateEngine();addBubble(persona.greeting);

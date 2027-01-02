@@ -130,6 +130,42 @@ async function run(){
    assert(await page.locator('.assistant-settings').isVisible());
    await page.locator('#assistant-engine').selectOption('local');
    assert(!await page.locator('.assistant-settings').isVisible());
+   // Verify local language-model UI, explicit download gating, streaming and local-only family tools.
+   await page.evaluate(()=>{
+    globalThis.mockLLM=[];
+    window.Worker=class{
+     constructor(url){this.url=String(url);this.closed=false}
+     postMessage(q){mockLLM.push(q);queueMicrotask(()=>{if(this.closed)return;const emit=(type,data)=>this.onmessage?.({data:{id:q.id,type,...data}});
+      if(q.action==='probe')emit('result',{cached:true,gpu:true,quota:9e9,usage:1e9});
+      else if(q.action==='load'){emit('progress',{progress:.5,text:'Preparing'});emit('result',{ready:true,model:q.model})}
+      else if(q.action==='generate'){emit('token',{text:'Bir özgün'});emit('result',{text:'Bir özgün yerel yanıt.',finish:'stop'})}
+      else if(q.action==='delete')emit('result',{deleted:true});
+     })}
+     terminate(){this.closed=true}
+    };
+   });
+   await page.locator('#assistant-engine').selectOption('llm');
+   assert(await page.locator('.local-llm-box').isVisible());
+   assert(!await page.locator('.assistant-settings').isVisible());
+   assert.equal(await page.evaluate(()=>mockLLM.length),0);
+   await page.getByRole('button',{name:'Cihazı kontrol et',exact:true}).click();
+   await page.getByText(/WebGPU kullanılabilir görünüyor/).waitFor();
+   page.once('dialog',dialog=>dialog.dismiss());
+   await page.getByRole('button',{name:'Modeli indir ve başlat',exact:true}).click();
+   assert.equal(await page.evaluate(()=>mockLLM.filter(x=>x.action==='load').length),0);
+   await page.getByRole('button',{name:'Önbellekten başlat',exact:true}).click();
+   await page.getByText('Ailem AI 2.0 hazır.',{exact:true}).waitFor();
+   await ask('Bana bir hikaye yaz');
+   await page.getByText('Bir özgün yerel yanıt.',{exact:true}).waitFor();
+   assert.equal(await page.evaluate(()=>mockLLM.filter(x=>x.action==='generate').length),1);
+   await ask('Devam et');
+   assert.equal(await page.evaluate(()=>mockLLM.filter(x=>x.action==='generate').at(-1).messages.length),4);
+   await ask('Alışveriş listesine portakal ekle');
+   assert(await page.getByRole('button',{name:'Onayla ve kaydet',exact:true}).isVisible());
+   await page.getByRole('button',{name:'Vazgeç',exact:true}).click();
+   assert.equal(await page.evaluate(()=>mockLLM.filter(x=>x.action==='generate').length),2);
+   await page.getByRole('button',{name:'Durdur / belleği boşalt',exact:true}).click();
+   assert(await page.getByText('Model durduruldu. Yeniden başlatabilirsin.',{exact:true}).first().isVisible());
    assert.deepEqual(errors,[]);await context.close()
   }
   console.log('PASS: Chromium desktop/mobile viewport, bounded DOM, history navigation/draft, new arrivals, deep search/reaction, album paging, unchanged media, personalized local AI, consent and engine switching.');

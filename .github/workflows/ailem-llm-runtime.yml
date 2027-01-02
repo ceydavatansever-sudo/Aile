@@ -1,0 +1,39 @@
+name: Build Ailem local model runtime
+on:
+  push:
+    branches: [ailem-9-0-0-local-llm]
+    paths: ['ailem-llm/**', '.github/workflows/ailem-llm-runtime.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pinned runtime and verify API contract
+        working-directory: ailem-llm
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run check
+      - name: Fetch pinned model executables only (no model weights)
+        working-directory: ailem-llm
+        run: |
+          mkdir -p models
+          node -e 'const c=require("./models.json"); for(const m of c.models) console.log(m.wasm)' | while IFS= read -r file; do
+            curl --fail --silent --show-error --location --retry 2 --max-time 120 "https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/031aa891fe09882276f106a580f29161fc1968e2/web-llm-models/v0_2_87/base/$file" -o "models/$file"
+          done
+          npm run build
+          node --check worker.js
+      - name: Commit audited generated assets on the validation branch only
+        run: |
+          git config user.name "Ailem build bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A ailem-llm
+          if git diff --cached --quiet; then echo "Assets already current"; exit 0; fi
+          git commit -m "Build pinned WebLLM runtime and model executables"
+          git push origin HEAD:refs/heads/ailem-9-0-0-local-llm

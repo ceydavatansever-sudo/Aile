@@ -1,0 +1,23 @@
+{
+  "runtime": "0.2.89",
+  "binaryCommit": "031aa891fe09882276f106a580f29161fc1968e2",
+  "binaryPath": "web-llm-models/v0_2_87/base",
+  "models": [
+    {
+      "key": "light",
+      "id": "Qwen2.5-1.5B-Instruct-q4f32_1-MLC",
+      "revision": "a822ee410075710c9673005eafa017b90136b85d",
+      "wasm": "Qwen2-1.5B-Instruct-q4f32_1_cs1k-webgpu.wasm",
+      "downloadBytes": 950000000,
+      "gpuMB": 1889
+    },
+    {
+      "key": "strong",
+      "id": "Qwen2.5-7B-Instruct-q4f32_1-MLC",
+      "revision": "5ffb315a39c758bb5698753e4d68542d1de9c574",
+      "wasm": "Qwen2-7B-Instruct-q4f32_1_cs1k-webgpu.wasm",
+      "downloadBytes": 4400000000,
+      "gpuMB": 5901
+    }
+  ]
+}
