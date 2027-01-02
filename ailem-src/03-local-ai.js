@@ -95,7 +95,7 @@ function localAIAnswer(owner,text,banter=false,today=dateKey()){
  const {intent}=localAIClassify(raw);
  if(intent==='greeting')return answer(persona.greeting);
  if(intent==='thanks')return answer(persona.thanks);
- if(intent==='smalltalk')return styled('Ben Ailem AI 1.1. Ailem için eğitilmiş, cihazda çalışan küçük bir komut modeliyim. Aile işlerinde yardımcı olabilirim.');
+ if(intent==='smalltalk')return styled('Ben Ailem AI 1.2. Ailem için eğitilmiş, cihazda çalışan küçük bir komut modeliyim. Aile işlerinde yardımcı olabilirim.');
  if(intent==='joke')return answer(persona.joke);
  if(intent==='help'||localAIQuestionFold(raw)==='yardim')return styled('Alışveriş, bugünkü takvim ve görevleri gösterebilirim. Onayından sonra yeni kayıt, not veya oylama ekleyebilirim. Basit hesaplamalar yapabilirim. Örnek: “'+LOCAL_AI_EXAMPLES.add_shopping+'”.');
  if(ASSISTANT_READS.has(intent)){
@@ -103,8 +103,8 @@ function localAIAnswer(owner,text,banter=false,today=dateKey()){
   const cue=intent==='list_today'?/\b(bugun|bugunku|takvim|etkinlik|program)\b/:intent==='list_shopping'?/\b(alisveris|market|alinacak|alinacaklari|liste)\w*/:/\b(gorev|gorevler|is|isler|yapilacak)\w*/;
   if(cue.test(fold))return {type:'action',plan:assistantValidateAction(intent,{})}
  }
- if(own(LOCAL_AI_EXAMPLES,intent))return styled('Bunu onaylanabilir bir kayda dönüştürmek için şöyle yaz: “'+LOCAL_AI_EXAMPLES[intent]+'”.');
- return styled('Bu isteği henüz anlayamadım. Ben küçük bir yerel modelim; aile paneli komutlarını ve basit hesapları destekliyorum. Ne yapabileceğimi görmek için “yardım” yazabilirsin.')
+ if(own(LOCAL_AI_EXAMPLES,intent)){const cue={add_shopping:/\b(?:alisveris|market)\w*/,create_task:/\b(?:gorev|hatirlatma)\w*/,create_calendar:/\b(?:takvim|etkinlik|randevu)\w*/,add_note:/\bnot\w*/,create_poll:/\b(?:oylama|anket)\w*/}[intent];if(cue.test(fold))return styled('Bunu onaylanabilir bir kayda dönüştürmek için şöyle yaz: “'+LOCAL_AI_EXAMPLES[intent]+'”.');}
+ return {...styled('Bu isteği henüz anlayamadım. Ben küçük bir yerel modelim; aile paneli komutlarını ve basit hesapları destekliyorum. Ne yapabileceğimi görmek için “yardım” yazabilirsin.'),needsOnline:true}
 }
 
 // Ailem AI 1.1: bounded natural-language understanding and a session-local dialogue state.
@@ -148,7 +148,7 @@ function localAIQuestionFold(v){return localAIFold(v).replace(/[’']/g,'').repl
 function localAIBlocked(raw){
  // Refuse ambiguous, negated, hypothetical and destructive mutations.
  const f=localAIQuestionFold(raw),lead=f.split(':')[0];
- return /\b(?:ekleme|eklemeyelim|eklemeyin|eklemem|olusturma|olusturmayalim|olusturmayin|yazma|yazmayalim|yazmayin|koyma|acma|sil|silme|silebilir misin|silip|iptal et|gonderme|yapma|istemiyorum|istemiyoruz|istemem|degil|sakın|sakin|vazgec|diyelim|varsay|ornegin|mesela)\b/.test(lead)
+ return /\b(?:ekleme|eklemeyelim|eklemeyin|eklemem|olusturma|olusturmayalim|olusturmayin|yazma|yazmayalim|yazmayin|koyma|acma|sil|silme|silebilir misin|silip|iptal et|gonderme|yapma|istemiyorum|istemiyoruz|istemem|sakın|sakin|vazgec)\b/.test(lead)||(/\b(?:diyelim|varsay|ornegin|mesela|degil)\b/.test(lead)&&/\b(?:alisveris|takvim\w*|gorev\w*|oylama\w*|anket\w*|not)\b/.test(lead)&&/\b(?:ekle\w*|yaz\w*|olustur\w*|kaydet\w*|ac\w*)\b/.test(lead))
 }
 // Token alignment plus small Turkish suffix and typo handling; no external embeddings.
 function localAITokenScore(word,alias){
@@ -289,7 +289,7 @@ function localAIDialogue(owner,text,banter,today,state,now=new Date()){
  }
  if(/\b(?:ingilizce\w*|turkce\w*|ceviri\w*)\b/.test(f)){
   const toEnglish=/\bingilizce\w*\b/.test(f),idx=toEnglish?0:1,query=f.replace(/\b(?:ingilizce\w*|turkce\w*|nasil|denir|ne|demek|nedir|cevir|soyle|soylenir|anlami)\b/g,'').replace(/\s+/g,' ').trim();
-  const pair=LOCAL_AI_WORDS.find(p=>localAIFold(p[idx])===query);return styled(pair?'“'+pair[idx]+'” → “'+pair[1-idx]+'”':'Yerel sözlüğüm şu an sınırlı. Bu kelimeyi bulamadım; varsa Gemini’yi ayrıca seçebilirsin.')
+  const pair=LOCAL_AI_WORDS.find(p=>localAIFold(p[idx])===query);return pair?styled('“'+pair[idx]+'” → “'+pair[1-idx]+'”'):{...styled('Yerel sözlüğüm şu an sınırlı. Bu kelimeyi bulamadım; Gemini desteğini ayrıca kullanabilirsin.'),needsOnline:true}
  }
  if(/\b(?:bilgi yarismasi|quiz|test sorusu|soru sor|matematik sorusu|genel kulturden sina)\b/.test(f)){
   const i=state.quizIndex++%LOCAL_AI_QUIZ.length;state.quiz=i;return styled(LOCAL_AI_QUIZ[i][0]+' Cevabını yaz.')
@@ -302,7 +302,8 @@ function localAIDialogue(owner,text,banter,today,state,now=new Date()){
  const intent=localAIClassify(raw).intent;
  if(intent==='mood'&&/\b(?:uzgunum|moralsizim|yoruldum|sikiliyor|keyfim|moralim|stresliyim|yorgun|mutluyum|heyecanliyim|mutlu|harika)\b/.test(f))return styled(/\b(?:mutlu|mutluyum|harika|heyecanliyim)\b/.test(f)?'Güzel! İstersen bugün seni mutlu eden şeyi anlat.':'Üzgün veya yorgun hissetmek zor olabilir. İstersen ne olduğunu anlat; dinleyebilirim.')
  if(intent==='help'||f==='yardim')return styled('Doğal cümlelerle aile işleri, hesaplama, birim çevirisi, tarih-saat, temel fen ve matematik bilgisi, küçük İngilizce sözlük ve bilgi yarışması isteyebilirsin. Örnek: “Ekmeği alışveriş listesine yazar mısın?”, “Fotosentez nedir?”, “(8+4)*3 kaç eder?”. Eksik kayıt bilgilerini sorarım; hiçbir kayıt onaysız eklenmez.')
- if(intent==='smalltalk')return styled('Ben Ailem AI 1.1. Cümlelerdeki amacı ve ayrıntıları tahmin eden, kısa süreli sohbet bağlamıyla çalışan yerel bir modelim. Ne konuşmak istersin?')
- if(['knowledge','clock','math','conversion','mood','quiz','translation','followup'].includes(intent))return styled('Ne istediğini tam çözemedim veya bu konu henüz yerel bilgimde yok. Başka şekilde sorabilir veya Gemini’yi kendin seçebilirsin.')
+ if(intent==='smalltalk'&&/\b(?:nasilsin|naber|kimsin|adin|modelsin|yapiyorsun|keyfin|gidiyor|hissediyorsun|haber)\b/.test(f))return styled('Ben Ailem AI 1.2. Cümlelerdeki amacı ve ayrıntıları tahmin eden, kısa süreli sohbet bağlamıyla çalışan yerel bir modelim. Ne konuşmak istersin?')
+ if(['knowledge','clock','math','conversion','mood','quiz','translation','followup'].includes(intent))return {...styled('Ne istediğini tam çözemedim veya bu konu henüz yerel bilgimde yok. Başka şekilde sorabilir veya Gemini desteğini kullanabilirsin.'),needsOnline:true}
+ if(/\b(?:kimdir|nedir|ne demek|neden|nasil|hangi|kac|anlat\w*|acikla\w*|bilgi ver)\b/.test(f)&&!['list_today','list_shopping','list_tasks','add_shopping','create_task','create_calendar','add_note','create_poll','help'].includes(intent))return {...styled('Bu soruya yerel bilgilerimle güvenilir bir yanıt veremedim.'),needsOnline:true};
  return localAIAnswer(owner,raw,banter,today)
 }

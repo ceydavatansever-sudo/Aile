@@ -1,4 +1,4 @@
-# Ailem 8.9.5 source layout
+# Ailem 8.9.6 source layout
 
 The published compatibility entry point remains `../Ailem_8_3.html`. The ordered source components are the maintainable source of truth for the generated single-file build. They share the existing global application scope intentionally; they are not isolated ES modules yet. This keeps current Android, iOS and Windows loaders and existing IndexedDB records compatible.
 
@@ -65,3 +65,9 @@ The web build is backward compatible with the 8.3 Worker. It displays actual ser
 - Conversation-only state holds an incomplete request, previous educational topic, last arithmetic result and quiz question. Clearing the chat, switching model or account, or leaving the assistant clears the state. No private training or persistent AI conversation memory.
 - Additional skills: bounded arithmetic parser without eval; percentages, unit conversion, device date/time, 28 small educational explanations with follow-ups, 25-entry English/Turkish dictionary and 10-question quiz. Unsupported questions receive an honest limitation; there is no remote fallback.
 - No automatic records. Reuses existing validation and confirmation. Local AI needs no network once the app is loaded; opening the web page offline depends on caching and family sync still needs networking.
+
+## 8.9.6 Ailem AI 1.2 — opt-in Gemini assistance
+- Default local AI remains offline. Explicitly select “Ailem AI + Gemini · Akıllı destek” and accept the per-chat network disclosure. Local recognized requests stay local; unknown eligible questions may use the existing configured Gemini Worker. Use “Gemini’ye sor: …” in hybrid mode to explicitly request online help.
+- The hybrid prompt includes the typed question, generic style (no account name), and only the preceding online question/answer when the user asks a follow-up. It never attaches local messages, panel records, device configuration or vault data. Obvious private-data/credential and family mutation requests remain local; users should not type secrets. The mode and online history are cleared when leaving/switching/clearing chat.
+- Hybrid is answer-only, not an agent: a remote action response is rejected. Existing local read/write validation and consent remain intact, and the separate Gemini mode is unchanged. Worker failures and offline mode show local fallback; no automatic retries.
+- Tests mock the existing Worker instead of sending real questions, use synthetic account data, test permission choice, local routing, online follow-up, rejection of remote actions and offline fallback. Live service availability and quotas depend on the existing Cloudflare configuration.

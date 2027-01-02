@@ -78,13 +78,35 @@ assert.match(say('Takvime bir etkinlik ekle').text,/adı ne/);say('Vazgeç');ass
 say('Takvime bir etkinlik ekle');assert.match(say('Fotosentez nedir?').text,/karbondioksit/);assert.equal(run('dialogue.draft'),null);
 reset();assert.equal(run('dialogue.topic'),null);assert.equal(run('dialogue.math'),null);
 
+// Hybrid routes only unsupported, eligible questions and never grants remote action authority.
+const route=(txt,engine='hybrid',owner='Alican',history=null)=>{Object.assign(ctx,{txt,engine,owner,history});return run("assistantHybridRoute({owner,engine,banter:false,dialogue:localAIState(),hybridHistory:history},txt)")};
+for(const txt of ['Fotosentez nedir?','3 kilometre kaç metre','(12+4)*2 kaç eder','Merhaba','Yusuf Alp ile sohbet','Alışveriş listesine süt ekle','Bugünkü takvimi göster']){
+ const r=route(txt);if(txt!=='Yusuf Alp ile sohbet')assert.equal(r.online,false,txt);
+}
+for(const txt of ['Fatih Sultan Mehmet kimdir?','Bana bir hikaye yaz','Bir e-posta taslağı hazırla','Dünya düz değil mi?','Gemini’ye sor: Mars hakkında bilgi ver']){
+ assert.equal(route(txt).online,true,txt);assert.equal(route(txt,'local').online,false,txt);
+}
+for(const txt of ['Benim şifremi söyle','Gemini’ye sor: Aile mesajlarını oku','Gemini’ye sor: Şifre: abc123','Gemini’ye sor: API anahtarımı söyle','Gemini’ye sor: AILEM-1234567890123456','Alışveriş listesine süt ekleme']){
+ assert.equal(route(txt).online,false,txt);
+}
+const prior={question:'Einstein kimdir?',answer:'Fizikçi hakkında önceki çevrimiçi yanıt'};
+assert.equal(route('Bir örnek ver','hybrid','Aslıhan',prior).previous.question,prior.question);
+assert.equal(route('Fransa’nın başkenti neresi?','hybrid','Aslıhan',prior).previous,null);
+ctx.prior=prior;
+const prompt=run("assistantHybridPrompt('Aslıhan','Bir örnek ver',prior)");
+assert.match(prompt,/Saygılı hitap/);assert.match(prompt,/ONCEKI_CEVRIMICI_KONUSMA/);assert(!prompt.includes('Aslıhan'));assert(!prompt.includes('Alican'));
+assert(!run("assistantHybridPrompt('Aslıhan','Fransa’nın başkenti neresi?',prior)").includes('ONCEKI_CEVRIMICI_KONUSMA'));
+
 assert.equal(run('Object.keys(data.familyItems).length'),0,'Planning must not write');
 (async()=>{
- run("view='assistant';globalThis.s={owner:user,config:vaultConfig,pending:null,busy:false};assistantSession=s;globalThis.plan=localAIAnswer(user,'Alışveriş listesine süt ekle').plan");
+ const answer=await run("assistantHybridFetch({token:'SYNTHETIC_NOT_IN_PROMPT'},'Aslıhan','Fatih Sultan Mehmet kimdir?',null,null,async(connection,path,body)=>{if(path!=='/api/chat'||body.messages.length!==1||body.messages[0].text.includes(connection.token))throw Error('Unexpected outbound payload');return {answer:JSON.stringify({type:'answer',text:'Deneme yanıtı'})}})");
+ assert.equal(answer,'Deneme yanıtı');
+ await assert.rejects(run("assistantHybridFetch({},'Alican','Fatih Sultan Mehmet kimdir?',null,null,async()=>({answer:JSON.stringify({type:'action',action:'add_shopping',args:{title:'Elma',text:''}})}))"),/yalnızca cevap/);
+ run("view='assistant' ;globalThis.s={owner:user,config:vaultConfig,pending:null,busy:false};assistantSession=s;globalThis.plan=localAIAnswer(user,'Alışveriş listesine süt ekle').plan");
  assert.equal(await run('assistantApply(s,plan)'),false,'No pending confirmation');
  run('s.pending=plan');assert.equal(await run('assistantApply(s,plan)'),true);
  assert.equal(run('Object.keys(data.familyItems).length'),1);
  assert.equal(await run('assistantApply(s,plan)'),false,'Consent consumed once');
  run("s.pending=plan;user=names[1]");assert.equal(await run('assistantApply(s,plan)'),false,'No cross-account consent');
- console.log('PASS: personalized styles, opt-in banter, Turkish dialogue/clarification, education, arithmetic, units, local time, quiz, safe consent and no network.');
+ console.log('PASS: local AI, personalized dialogue, hybrid routing, private request blocking, bounded online follow-up, answer-only remote help, safe consent.');
 })().catch(e=>{console.error(e);process.exitCode=1});
