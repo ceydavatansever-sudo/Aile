@@ -1,5 +1,6 @@
 // Dedicated local inference worker. It receives only explicit chat text and style;
 // no application vault access, API token, tools, or arbitrary URLs are passed.
+import {setLLMNetwork} from './network-guard.js';
 import {MLCEngine,prebuiltAppConfig,hasModelInCache,deleteModelAllInfoInCache} from '@mlc-ai/web-llm';
 import catalog from './models.json';
 const entries=new Map(catalog.models.map(m=>[m.key,m]));
@@ -11,19 +12,6 @@ const config={...prebuiltAppConfig,cacheBackend:'cache',model_list:catalog.model
  return {...original,model:modelRoot(m),model_lib:wasmURL(m),overrides:{...original.overrides,context_window_size:3072}};
 })};
 let engine=null,loaded=null,phase='idle',allowed=null,busy=false;
-const nativeFetch=self.fetch.bind(self);
-// Allow only fixed model GETs during an explicitly authorized installation.
-// During probing, cache-only start and text generation, no network fetch occurs.
-self.fetch=(input,init={})=>{
- let url,method;
- try{url=new URL(typeof input==='string'||input instanceof URL?input:input.url,self.location.href);method=String(init.method||(input instanceof Request?input.method:'GET')).toUpperCase()}catch{return Promise.reject(Error('Invalid asset URL'))}
- // In-memory WASM/tokenizer assets are not network transfers.
- if(['data:','blob:'].includes(url.protocol)&&['GET','HEAD'].includes(method)&&!init.body)return nativeFetch(input,init);
- if(phase!=='download'||!allowed||!['GET','HEAD'].includes(method)||init.body||url.username||url.password)return Promise.reject(Error('Ailem AI: ağ kullanımı bu aşamada kapalı'));
- const href=url.href;
- if(href!==wasmURL(allowed)&&!href.startsWith(modelRoot(allowed)))return Promise.reject(Error('Ailem AI: model dışı ağ isteği engellendi'));
- return nativeFetch(input,{...init,credentials:'omit',referrerPolicy:'no-referrer'});
-};
 function send(id,type,fields={}){self.postMessage({id,type,...fields})}
 function validID(v){return Number.isSafeInteger(v)&&v>0}
 function checkMessages(messages){
@@ -51,15 +39,15 @@ self.addEventListener('message',async event=>{
   }
   if(action==='load'){
    if(!navigator.gpu)throw Error('Bu tarayıcı WebGPU desteği sunmuyor.');
-   await unload();phase=q.download===true?'download':'cache';allowed=m;
+   await unload();phase=q.download===true?'download':'cache';allowed=m;setLLMNetwork(phase,modelRoot(m),wasmURL(m));
    const progress=report=>send(id,'progress',{progress:Math.max(0,Math.min(1,Number(report.progress)||0)),text:String(report.text||'Model hazırlanıyor…').slice(0,180)});
    engine=new MLCEngine({appConfig:config,initProgressCallback:progress,logLevel:'ERROR'});
    try{await engine.reload(m.id,{context_window_size:3072})}catch(e){await unload();throw e}
-   phase='idle';allowed=null;loaded=m.key;send(id,'result',{ready:true,model:m.key});return
+   phase='idle';allowed=null;setLLMNetwork('idle');loaded=m.key;send(id,'result',{ready:true,model:m.key});return
   }
   if(action==='generate'){
    if(!engine||!loaded||q.model!==loaded)throw Error('Önce modeli başlat.');
-   phase='generate';allowed=null;const messages=checkMessages(q.messages);
+   phase='generate';allowed=null;setLLMNetwork('generate');const messages=checkMessages(q.messages);
    const chunks=await engine.chat.completions.create({messages,stream:true,temperature:0.65,top_p:0.9,max_tokens:512});
    let text='',last=0,finish=null;
    for await(const chunk of chunks){
@@ -72,6 +60,6 @@ self.addEventListener('message',async event=>{
   }
   throw Error('Bilinmeyen işlem.');
  }catch(e){send(id,'error',{message:String(e?.message||e||'Model hatası').slice(0,320)})}
- finally{phase='idle';allowed=null;busy=false}
+ finally{phase='idle';allowed=null;setLLMNetwork('idle');busy=false}
 });
 self.postMessage({type:'hello',runtime:'2.0'});

@@ -62,5 +62,5 @@ jobs:
           fi
 
       - name: Smoke test the built WebLLM runtime without downloading weights
-        if: hashFiles('ailem-llm/worker.js') != ''
+        if: hashFiles('ailem-llm/worker.js') != '' && github.ref != 'refs/heads/ailem-9-0-0-local-llm'
         run: node ailem-llm/worker-browser-test.cjs

@@ -12,14 +12,14 @@ class MLCEngine{
  }}}}
  async reload(id){
   this.opts.initProgressCallback({progress:.5,text:'test'});
-  if(expectDownload){const record=this.opts.appConfig.model_list.find(m=>m.model_id===id);await self.fetch(record.model+'mlc-chat-config.json');await self.fetch(record.model_lib);await assert.rejects(self.fetch('https://unrelated.example/'),/engellendi/);await assert.rejects(self.fetch(record.model+'prompt',{method:'POST',body:'chat'}),/kapalı/)}
+  if(expectDownload){const record=this.opts.appConfig.model_list.find(m=>m.model_id===id);await self.fetch(record.model+'mlc-chat-config.json');await self.fetch(record.model_lib);await assert.rejects(self.fetch('https://unrelated.example/'),/engellendi/);await assert.rejects(self.fetch(record.model+'prompt',{method:'POST',body:'chat'}),/engellendi/)}
   else await assert.rejects(self.fetch('https://huggingface.co/model'),/kapalı/);
   cached=true
  }
  async unload(){}
  interruptGenerate(){}
 }
-const source=fs.readFileSync(__dirname+'/worker-entry.js','utf8').replace(/^import .*;\n/gm,'');
+const source=fs.readFileSync(__dirname+'/network-guard.js','utf8').replace(/^export /gm,'')+'\n'+fs.readFileSync(__dirname+'/worker-entry.js','utf8').replace(/^import .*;\n/gm,'');
 vm.runInNewContext(source,{self,navigator,URL,Request,Map,Number,String,Error,Date,Array,catalog,MLCEngine,prebuiltAppConfig,hasModelInCache:async()=>cached,deleteModelAllInfoInCache:async id=>{deleted=id}});
 const request=async q=>{await handlers.message({data:q});return events.filter(x=>x.id===q.id).at(-1)};
 (async()=>{

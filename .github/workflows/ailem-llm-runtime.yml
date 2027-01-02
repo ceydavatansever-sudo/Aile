@@ -29,6 +29,16 @@ jobs:
           done
           npm run build
           node --check worker.js
+      - name: Install pinned browser test dependency
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts playwright@1.51.1
+          if command -v google-chrome >/dev/null; then
+            echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            npx playwright install --with-deps chromium
+          fi
+      - name: Smoke test freshly generated runtime without downloading weights
+        run: node ailem-llm/worker-browser-test.cjs
       - name: Commit audited generated assets on the validation branch only
         run: |
           git config user.name "Ailem build bot"
