@@ -1,0 +1,18 @@
+{
+  "runtime": "0.2.89",
+  "binaryCommit": "031aa891fe09882276f106a580f29161fc1968e2",
+  "files": {
+    "Qwen2-1.5B-Instruct-q4f32_1_cs1k-webgpu.wasm": {
+      "sha256": "8e8e617bb765757ab86555705469679880e9636db10c2198d26aa0f3d1ee8e90",
+      "bytes": 6103791
+    },
+    "Qwen2-7B-Instruct-q4f32_1_cs1k-webgpu.wasm": {
+      "sha256": "19cee5b5aefd618738abb236df73cfb62c48a27d014c8b3bd9debea6530637b5",
+      "bytes": 6236789
+    },
+    "worker.js": {
+      "sha256": "e8fccd4434ded8ba058698e0c14e1d7d9e50d92a8d75e160c8641cebf37323f3",
+      "bytes": 6138651
+    }
+  }
+}
