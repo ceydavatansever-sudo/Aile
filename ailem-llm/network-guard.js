@@ -24,3 +24,21 @@ if(typeof self.XMLHttpRequest==='function'){
  };
  self.XMLHttpRequest.prototype.send=function(body=null){const r=xhrRequests.get(this);if(!r||!permitted(r.url,r.method,body)||this.withCredentials)throw Error('Ailem AI: izin verilmeyen model isteği');return originalSend.call(this,body)};
 }
+// Cache.add/addAll perform fetch internally in the browser; overriding window.fetch
+// alone does not intercept them. Preserve cache reads and writes but force all
+// cache population through the same checked fetch and no-referrer credentials policy.
+if(typeof self.Cache==='function'){
+ const put=self.Cache.prototype.put;
+ async function prepareEntry(input){
+  const request=input instanceof Request?input:new Request(input);
+  if(!permitted(request,request.method))throw Error('Ailem AI: önbellek doldurma işlemi için ağ kapalı');
+  const response=await guardedLLMFetch(request);
+  if(!response.ok||response.status===206)throw Error('Ailem AI: model dosyası indirilemedi');
+  return [request,response]
+ }
+ self.Cache.prototype.add=async function(input){const [request,response]=await prepareEntry(input);return put.call(this,request,response)};
+ self.Cache.prototype.addAll=async function(inputs){
+  const list=Array.from(inputs);for(const input of list){const request=input instanceof Request?input:new Request(input);if(!permitted(request,request.method))throw Error('Ailem AI: önbellek doldurma işlemi için ağ kapalı')}
+  const entries=await Promise.all(list.map(prepareEntry));for(const [request,response] of entries)await put.call(this,request,response)
+ }
+}

@@ -1,7 +1,8 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const catalog=JSON.parse(fs.readFileSync(__dirname+'/models.json','utf8'));
 const calls=[],events=[],handlers={};let cached=false,expectDownload=false,deleted=null;
-const self={location:{href:'https://example.test/Aile/ailem-llm/worker.js'},postMessage:x=>events.push(x),addEventListener:(t,fn)=>handlers[t]=fn,fetch:async(input,opts)=>{calls.push([String(input),opts]);return {ok:true}}};
+class FakeCache{async put(){return undefined}async add(){throw Error('unchecked native add')}async addAll(){throw Error('unchecked native addAll')}}
+const self={Cache:FakeCache,location:{href:'https://example.test/Aile/ailem-llm/worker.js'},postMessage:x=>events.push(x),addEventListener:(t,fn)=>handlers[t]=fn,fetch:async(input,opts)=>{calls.push([String(input),opts]);return {ok:true}}};
 const navigator={gpu:{requestAdapter:async()=>({})},storage:{estimate:async()=>({quota:10e9,usage:1e9})}};
 const prebuiltAppConfig={model_list:catalog.models.map(m=>({model_id:m.id,model_lib:'test/'+m.wasm,model:'https://huggingface.co/mlc-ai/'+m.id}))};
 class MLCEngine{
@@ -13,7 +14,7 @@ class MLCEngine{
  async reload(id){
   this.opts.initProgressCallback({progress:.5,text:'test'});
   if(expectDownload){const record=this.opts.appConfig.model_list.find(m=>m.model_id===id);await self.fetch(record.model+'mlc-chat-config.json');await self.fetch(record.model_lib);await assert.rejects(self.fetch('https://unrelated.example/'),/engellendi/);await assert.rejects(self.fetch(record.model+'prompt',{method:'POST',body:'chat'}),/engellendi/)}
-  else await assert.rejects(self.fetch('https://huggingface.co/model'),/kapalı/);
+  else {await assert.rejects(self.fetch('https://huggingface.co/model'),/kapalı/);await assert.rejects(new self.Cache().add('https://huggingface.co/model'),/kapalı/);await assert.rejects(new self.Cache().addAll(['https://huggingface.co/model']),/kapalı/)}
   cached=true
  }
  async unload(){}
