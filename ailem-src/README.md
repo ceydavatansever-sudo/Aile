@@ -1,10 +1,10 @@
-# Ailem 8.8 source layout
+# Ailem 8.9.4 source layout
 
 The published compatibility entry point remains `../Ailem_8_3.html`. The ordered source components are the maintainable source of truth for the generated single-file build. They share the existing global application scope intentionally; they are not isolated ES modules yet. This keeps current Android, iOS and Windows loaders and existing IndexedDB records compatible.
 
 - 01: data, family models, encrypted vault and enrollment helpers
 - 02: device security, account lifecycle and common UI
-- 03: Assistant, web search and website tools
+- 03: Assistant, web search and website tools; local AI trained model and inference
 - 04: family dashboard, utilities, games and messaging
 - 05: legacy networking, backups and additional panels
 - 06: relay synchronization and new-device enrollment
@@ -24,7 +24,7 @@ Build from the repository root with `python3 ailem-src/build.py`. Check the exac
 - A single AES-GCM/base64 ciphertext size boundary is enforced before encryption and before opening the write transaction. The previous vault stays intact if a new record would exceed the reader's limit.
 - Downloaded records and cursor/quarantine metadata are persisted together in the serialized encrypted write queue. Only validated records can change messages. Confirmed malformed/authentication-failed payloads are quarantined (100 detailed entries per account/device; overflow count and sequence range in 8.8.1); transient transport failures are retried without skipping the cursor. Outgoing uploads are attempted independently. Connection > relay panel allows replay from the first quarantined packet; no server records are deleted.
 - Account and cryptographic key formats, server API, and native packages remain unchanged. This does not provide per-member cryptographic isolation, shared-password rotation, per-user quota, or device revocation.
-- Run `node server/integration-test.mjs` (Node 22.13+ with node:sqlite) against the current nine source files and the unmodified 8.3 Worker/schema under an isolated in-memory database. This is not deployment or a real-device hardware test.
+- Run `node server/integration-test.mjs` (Node 22.13+ with node:sqlite) against the current ordered source files and the unmodified 8.3 Worker/schema under an isolated in-memory database. This is not deployment or a real-device hardware test.
 
 ## 8.8.1 quarantine resilience
 
@@ -51,3 +51,11 @@ The web build is backward compatible with the 8.3 Worker. It displays actual ser
 - Outgoing immutable records with all recipient markers already acknowledged skip expensive media validation. Up to eight acknowledged uploads share a single encrypted vault write. Partial network failure still persists acknowledged records; failed persistence restores marker state so deterministic uploads can retry. No change to crypto parameters, packet IDs, SQLite, or D1 schema.
 - Base64 decoding retains atob and its existing validation while replacing per-byte callback allocation with a loop. Encoding uses native toBase64 where available and the prior fallback otherwise.
 - `node ailem-src/performance-test.cjs` validates synthetic large histories and upload batching, and prints an observational Base64 comparison. `node ailem-src/browser-performance-test.cjs [previous-html]` runs a real Chromium test with an externally installed Playwright package and Chromium, using synthetic data only. No timing threshold or real-device performance claim.
+
+## 8.9.4 Ailem AI 1.0
+
+- Original on-device Turkish intent classifier: deterministic multinomial naive Bayes trained on 213 synthetic phrases across 14 intents. Not a general-purpose generative language model. Training uses no actual messages or private family data; there is no online learning or remote request from the local inference path.
+- Five styles, selected by the already active account. Aslıhan receives larger text and controls, Ömer light humor, Yusuf Alp an explicitly opted-in session-only joking mode for direct self-roast requests. Other accounts cannot enable that mode. Alican and Ceyda receive concise and warm/practical styles respectively.
+- Read-only family lists are rendered locally. Writes use strict supported commands and existing field validation, frozen proposals, account-bound explicit consent, and the existing encrypted save/sync pipeline. No automatic actions, destructive operations, or command execution.
+- Gemini is preserved as a separately selected online engine; no automatic forwarding of unsupported prompts. Switching engines clears the conversation and joking mode. No Worker, encrypted vault format or native installer changes.
+- Reproduce model: `python3 ailem-src/train-local-ai.py` (or `--check`). Run `node ailem-src/local-ai-test.cjs` for inference, privacy and consent regression tests.

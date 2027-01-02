@@ -276,7 +276,7 @@ function dashboard(){
   {id:'permissions',icon:'🔐',name:'İzinler',sub:'Kamera, mikrofon ve cihaz uyumluluğu',act:permissionsPanel},
   {id:'security',icon:'🛡️',name:'Güvenlik',sub:'Otomatik kilit ve hesap koruması',act:securityPanel},
   {id:'notifications',icon:'🔔',name:'Bildirimler',sub:'Okunmamış mesajlar ve bildirim ayarı',act:notificationsPanel},
-  {id:'assistant',icon:'✦',name:'Ailem Asistanı',sub:'Gemini ile görev, takvim, alışveriş, oylama',act:assistantPanel},
+  {id:'assistant',icon:'✦',name:'Ailem AI',sub:'Sana özel yerel asistan · Gemini seçeneği',act:assistantPanel},
   {id:'websites',icon:'🌐',name:nativeBrowserAvailable()?'Ailem Browser':'Web siteleri',sub:nativeBrowserAvailable()?'İnternette gezin':'Favori bağlantıların',act:websitesPanel},
   {id:'quran',icon:'📖',name:'Kur’an-ı Kerim',sub:'Sureleri oku ve kaldığın yeri kaydet',act:quranPanel},
   {id:'prayer',icon:'🕌',name:'Namaz vakitleri',sub:'Günlük namaz saatleri',act:()=>utilityPanel('prayer')},
@@ -312,7 +312,7 @@ function dashboard(){
    if(id==='permissions'){stat.textContent='İzinleri aç';continue}
    if(id==='security'){stat.textContent=securityPrefs().minutes+' dk otomatik kilit';continue}
    if(id==='members'){stat.textContent=names.length+' kişi';continue}
-   if(id==='assistant'){stat.textContent=relaySettings()?'Bağlantı kayıtlı':'Bağlantıyı ayarla';continue}
+   if(id==='assistant'){stat.textContent='Cihazda hazır';continue}
    if(id==='websites'){stat.textContent=nativeBrowserAvailable()?'Tarayıcıyı aç':'Siteleri aç';continue}
    if(id==='quran'){const b=quranBookmark(user);stat.textContent=b?QURAN_NAMES[b.surah-1]+' '+b.ayah:'114 sure';continue}
    if(UTILITY_VIEWS.includes(id)){stat.textContent=panelPlace().name.split(',')[0];continue}

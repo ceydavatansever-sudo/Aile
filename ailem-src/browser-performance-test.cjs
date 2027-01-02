@@ -32,7 +32,7 @@ async function run(){
    const old=await open('baseline',{width:1200,height:800});assert.equal(old.measurements.bubbles,COUNT);assert.deepEqual(old.errors,[]);console.log('8.9.2 baseline',JSON.stringify(old.measurements));await old.context.close();
   }
   for(const viewport of [{width:1200,height:800},{width:390,height:844}]){
-   const {context,page,errors,measurements}=await open('current',viewport);console.log('8.9.3 '+viewport.width+'px',JSON.stringify(measurements));assert.equal(measurements.bubbles,80);assert(measurements.chatDomNodes<2000);
+   const {context,page,errors,measurements}=await open('current',viewport);console.log((await page.title())+' '+viewport.width+'px',JSON.stringify(measurements));assert.equal(measurements.bubbles,80);assert(measurements.chatDomNodes<2000);
    const input=page.locator('.compose input');await input.fill('taslak korunmalı');
    await page.getByRole('button',{name:'← Eski mesajlar',exact:true}).click();
    const last=await page.locator('[data-message-id]').last().getAttribute('data-message-id');assert.equal(last,'104919');assert.equal(await input.inputValue(),'taslak korunmalı');
@@ -56,9 +56,44 @@ async function run(){
    const same=await page.evaluate(()=>{const img=document.querySelector('.album-card img');refreshFamilyPanel();return img===document.querySelector('.album-card img')});assert(same);
    await page.getByRole('button',{name:'Daha eski →',exact:true}).click();assert.equal(await page.locator('.album-card').count(),24);
    await page.getByRole('button',{name:'Daha eski →',exact:true}).click();assert.equal(await page.locator('.album-card').count(),6);assert(await page.getByRole('button',{name:'Daha eski →',exact:true}).isDisabled());
+   // Real local assistant UI, with synthetic accounts and no external requests.
+   await page.evaluate(()=>{user='Aslıhan';assistantPanel()});
+   assert.equal(await page.locator('#assistant-engine').inputValue(),'local');
+   assert(await page.locator('.assistant-large').isVisible());
+   assert(await page.locator('.local-ai-profile').innerText().then(t=>t.includes('Sade ve anlaşılır')));
+   assert(!await page.locator('.assistant-settings').isVisible());
+   assert(!await page.locator('#local-ai-banter').isVisible());
+   const ask=async text=>{await page.locator('textarea[aria-label="Asistana isteğini yaz"]').fill(text);await page.getByRole('button',{name:'Gönder',exact:true}).click()};
+   const shoppingCount=()=>page.evaluate(()=>Object.values(data.familyItems).filter(x=>x.kind==='shopping').length);
+   const before=await shoppingCount();
+   await ask('Alışveriş listesine süt ekle');
+   assert(await page.getByRole('button',{name:'Onayla ve kaydet',exact:true}).isVisible());
+   assert.equal(await shoppingCount(),before);
+   await page.getByRole('button',{name:'Onayla ve kaydet',exact:true}).click();
+   await page.getByText('✓ Kaydedildi',{exact:true}).waitFor();
+   assert.equal(await shoppingCount(),before+1);
+   await ask('Alışveriş listesine ekle: Elma');
+   await page.getByRole('button',{name:'Vazgeç',exact:true}).click();
+   assert.equal(await shoppingCount(),before+1);
+   await page.evaluate(()=>{user='Yusuf Alp';assistantPanel()});
+   assert(await page.locator('#local-ai-banter').isVisible());
+   assert(!await page.locator('#local-ai-banter').isChecked());
+   await ask('bana takıl');
+   assert(!/Lan mal/.test(await page.locator('.assistant-bubble.assistant-model').last().innerText()));
+   await page.locator('#local-ai-banter').check();
+   await ask('bana takıl');
+   assert(/Lan mal/.test(await page.locator('.assistant-bubble.assistant-model').last().innerText()));
+   await page.evaluate(()=>{user='Ömer';assistantPanel()});
+   assert(!await page.locator('#local-ai-banter').isVisible());
+   await ask('bana takıl');
+   assert(!/Lan mal/.test(await page.locator('.assistant-bubble.assistant-model').last().innerText()));
+   await page.locator('#assistant-engine').selectOption('gemini');
+   assert(await page.locator('.assistant-settings').isVisible());
+   await page.locator('#assistant-engine').selectOption('local');
+   assert(!await page.locator('.assistant-settings').isVisible());
    assert.deepEqual(errors,[]);await context.close()
   }
-  console.log('PASS: Chromium desktop/mobile viewport, bounded DOM, history navigation/draft, new arrivals, deep search/reaction, album paging and unchanged media.');
+  console.log('PASS: Chromium desktop/mobile viewport, bounded DOM, history navigation/draft, new arrivals, deep search/reaction, album paging, unchanged media, personalized local AI, consent and engine switching.');
  }finally{await browser.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());

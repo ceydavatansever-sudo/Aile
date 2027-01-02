@@ -1,7 +1,7 @@
 name: Ailem web regression tests
 on:
   push:
-    branches: [main, ailem-8-9-3-perf]
+    branches: [main, ailem-8-9-3-perf, ailem-8-9-4-local-ai]
     paths: ['ailem-src/**', 'server/**', 'Ailem_8_3.html', 'ailem-updates.json', '.github/workflows/ailem-web-tests.yml']
   pull_request:
     branches: [main]
@@ -19,6 +19,7 @@ jobs:
           node-version: '24'
       - name: Verify source build and manifest version
         run: |
+          python3 ailem-src/train-local-ai.py --check
           python3 ailem-src/build.py --check
           node -e "const fs=require('fs'),a=require('node:assert/strict');const v=fs.readFileSync('ailem-src/08-updates.js','utf8').match(/const AILEM_WEB_VERSION='([^']+)'/)[1];a.equal(v,JSON.parse(fs.readFileSync('ailem-updates.json','utf8')).webVersion)"
       - name: Source syntax and regression checks
@@ -27,6 +28,7 @@ jobs:
           node ailem-src/security-test.cjs
           node ailem-src/maintenance-test.cjs
           node ailem-src/performance-test.cjs
+          node ailem-src/local-ai-test.cjs
           node server/integration-test.mjs
           node server/integration-test.mjs --worker-89
           node server/security-8-9-test.mjs

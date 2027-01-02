@@ -286,3 +286,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .history-controls{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;padding:6px 0}
 .history-controls[hidden]{display:none}.history-controls small{font-variant-numeric:tabular-nums}
 .history-controls button{min-height:44px;padding:7px 10px}
+
+/* Ailem AI: distinct local-engine and persona settings, readable older-adult layout. */
+.local-ai-profile{border:1px solid var(--t-border-cbd9d0);padding:14px;border-radius:14px;display:grid;gap:8px;background:var(--t-bg-f5faf7)}
+.local-ai-profile p{margin:0}.local-ai-profile[hidden],.local-ai-banter[hidden],.assistant-settings[hidden]{display:none}
+.ailem-assistant select{width:100%;min-height:44px}.local-ai-banter{align-items:flex-start;line-height:1.45}
+.ailem-assistant.assistant-large{font-size:1.15rem;line-height:1.6}
+.assistant-large button,.assistant-large textarea,.assistant-large select,.assistant-large .assistant-examples button{font-size:1rem;min-height:48px}
+.assistant-large .assistant-bubble p,.assistant-large .panel-help{font-size:1.08rem;line-height:1.6}

@@ -48,7 +48,7 @@ function webSearchSettingsPanel(owner,status){
  details.append(explanation,link,worker,el('label','Worker adresi'),url,el('label','AILEM_ACCESS_TOKEN (Tavily API anahtarı değil)'),token,gen,copy,show,test,saveBtn,clear);return details
 }
 
-// Ailem Assistant — compatible with the existing Gemini /api/chat Worker.
+// Ailem assistant — original local model by default, optional Gemini /api/chat Worker.
 // The model can suggest a bounded action. Only an unlocked family member can approve
 // writes, using the existing encrypted family store. No family records are sent to Gemini.
 let assistantSession=null;
@@ -151,16 +151,24 @@ async function assistantApply(s,plan){
 }
 function assistantPanel(){
  if(!user||!vaultKey)return login();
- assistantCancel();view='assistant';header();const s={owner:user,config:vaultConfig,controller:null,pending:null,busy:false};assistantSession=s;
+ assistantCancel();view='assistant';header();const s={owner:user,config:vaultConfig,controller:null,pending:null,busy:false,engine:'local',banter:false};assistantSession=s;
  const panel=el('div',undefined,'family-section ailem-assistant'),status=el('p','','panel-status assistant-status'),settings=el('details',undefined,'ai-settings assistant-settings'),settingsStatus=el('p','','panel-status'),chatList=el('div',undefined,'assistant-thread'),form=el('form',undefined,'assistant-form'),input=el('textarea'),submit=el('button','Gönder'),clear=tinyButton('Sohbeti temizle',()=>{if(!assistantLive(s)||s.busy)return;s.pending=null;chatList.replaceChildren();status.textContent='Yeni bir istek yazabilirsin.'});
  status.setAttribute('role','status');settingsStatus.setAttribute('role','status');chatList.setAttribute('aria-live','polite');chatList.setAttribute('aria-label','Asistan konuşması');
- panel.append(sectionTop('✦','Ailem Asistanı'),el('p','Gemini ile aile panelinde işlem yap. Yazma işlemleri onayından sonra kaydedilir. Yalnızca yazdığın istek Gemini’ye gider; mevcut mesajların, fotoğrafların, şifrelerin ve liste içeriklerin gönderilmez.','panel-help'));
+ const persona=localAIPersona(s.owner),engine=el('select'),engineLabel=el('label','Yapay zekâ modeli'),personaCard=el('section',undefined,'local-ai-profile'),modeText=el('p','','panel-help'),banterLabel=el('label',undefined,'theme-toggle local-ai-banter'),banter=el('input');
+ engine.id='assistant-engine';engineLabel.htmlFor=engine.id;
+ for(const [v,label] of [['local','Ailem AI 1.0 · Cihazda'],['gemini','Gemini · İnternet']]){const option=el('option',label);option.value=v;engine.append(option)}
+ engine.value='local';banter.type='checkbox';banter.id='local-ai-banter';banterLabel.append(banter,el('span','Takılma modu (sadece bu sohbet; isteyince “lan / mal” gibi şakalar)'));
+ banterLabel.hidden=s.owner!=='Yusuf Alp';
+ banter.onchange=()=>{if(assistantLive(s)&&s.owner==='Yusuf Alp'&&s.engine==='local'){s.banter=banter.checked;status.textContent=banter.checked?'Takılma modu açık. Yalnızca açıkça şaka istediğinde kullanılır.':'Takılma modu kapalı.'}};
+ personaCard.append(el('strong','Sana özel mod: '+persona.label),el('p',persona.intro),banterLabel);
+ if(s.owner==='Aslıhan')panel.classList.add('assistant-large');
+ panel.append(sectionTop('✦','Ailem AI'),engineLabel,engine,personaCard,modeText);
  settings.append(el('summary','Gemini bağlantısı'));
- const url=el('input'),token=el('input');url.type='url';url.value=relaySettings()?.url||DEFAULT_AI_WORKER;url.maxLength=300;url.autocomplete='off';token.type='password';token.value=relaySettings()?.token||'';token.maxLength=128;token.autocomplete='off';token.placeholder='AILEM_ACCESS_TOKEN';settings.open=!relaySettings();
+ const url=el('input'),token=el('input');url.type='url';url.value=relaySettings()?.url||DEFAULT_AI_WORKER;url.maxLength=300;url.autocomplete='off';token.type='password';token.value=relaySettings()?.token||'';token.maxLength=128;token.autocomplete='off';token.placeholder='AILEM_ACCESS_TOKEN';settings.open=false;
  const urlLabel=el('label','Worker adresi'),tokenLabel=el('label','Ailem bağlantı anahtarı (Gemini API anahtarı değil)');url.id='assistant-worker-url';token.id='assistant-worker-token';urlLabel.htmlFor=url.id;tokenLabel.htmlFor=token.id;
  settings.append(el('p','Mevcut web arama / Gemini ayarları aynı şifreli kasadan kullanılır. Gemini API anahtarını buraya yazma; Cloudflare’daki gizli değişkende kalsın.','panel-help'),urlLabel,url,tokenLabel,token);
  const show=tinyButton('Göster / gizle',()=>{token.type=token.type==='password'?'text':'password'}),test=tinyButton('Bağlantıyı sına ve kaydet',async()=>{
-  if(!assistantLive(s)||s.busy)return;const u=relayBase(url.value),t=token.value.trim();if(!u||!validRelayToken(t)){settingsStatus.textContent='Geçerli Worker adresi ve aile bağlantı anahtarı gerekli.';return;}
+  if(!assistantLive(s)||s.busy||s.engine!=='gemini')return;const u=relayBase(url.value),t=token.value.trim();if(!u||!validRelayToken(t)){settingsStatus.textContent='Geçerli Worker adresi ve aile bağlantı anahtarı gerekli.';return;}
   s.busy=true;test.disabled=submit.disabled=true;const controller=new AbortController();s.controller=controller;const timer=setTimeout(()=>controller.abort(),15000);settingsStatus.textContent='Gemini Worker kontrol ediliyor…';
   try{
    const x=await webRelayRequest({url:u,token:t},'/api/status',{},controller.signal);
@@ -171,14 +179,14 @@ function assistantPanel(){
   finally{clearTimeout(timer);if(assistantLive(s)){s.busy=false;s.controller=null;test.disabled=submit.disabled=false}}
  });
  settings.append(show,test,settingsStatus);panel.append(settings);const examples=el('div',undefined,'assistant-examples');
- function addBubble(text,kind='model'){const bubble=el('div',undefined,'assistant-bubble assistant-'+kind);bubble.append(el('strong',kind==='user'?'Sen':'Ailem Asistanı'),el('p',text));chatList.append(bubble);return bubble}
+ function addBubble(text,kind='model'){const bubble=el('div',undefined,'assistant-bubble assistant-'+kind);bubble.append(el('strong',kind==='user'?'Sen':s.engine==='local'?'Ailem AI':'Gemini'),el('p',text));chatList.append(bubble);return bubble}
  function showList(plan){
   const {title,items,kind}=assistantRead(plan),bubble=addBubble(title);
   if(!items.length)bubble.append(el('p','Kayıt yok.'));else for(const item of items.slice(0,20)){
    const labels=[item.title,item.time,item.date&&kind!=='calendar'?trDate(item.date):'',item.assigned].filter(Boolean);bubble.append(el('p',labels.join(' · '),'assistant-listrow'));
   }
   if(items.length>20)bubble.append(el('small','İlk 20 kayıt gösteriliyor.'));
-  bubble.append(tinyButton('Bölümü aç',()=>familySection(kind)));status.textContent='Cihazındaki kayıtlar gösterildi; Gemini’ye aktarılmadı.';
+  bubble.append(tinyButton('Bölümü aç',()=>familySection(kind)));status.textContent='Cihazındaki kayıtlar gösterildi; dışarı aktarılmadı.';
  }
  function propose(plan){
   const card=el('article',undefined,'assistant-confirm');card.append(el('strong','İşlemi onayla'));
@@ -194,14 +202,25 @@ function assistantPanel(){
   card.append(yes,no);chatList.append(card);s.pending=plan;status.textContent='İşlem henüz yapılmadı. Onayını bekliyor.';
  }
  input.rows=3;input.maxLength=1600;input.placeholder='Örn. Alışveriş listesine iki litre süt ekle';input.setAttribute('aria-label','Asistana isteğini yaz');submit.type='submit';
- for(const example of ['Alışveriş listesine süt ekle','Yarın 18.00 için aile etkinliği oluştur','Bugünkü takvimi göster','Aile oylaması oluştur'])examples.append(tinyButton(example,()=>{if(!s.busy){input.value=example;input.focus()}}));
+ for(const example of ['Alışveriş listesine süt ekle','Takvime ekle: Aile yemeği | yarın | 18:00','Bugünkü takvimi göster','Açık görevleri göster','Oylama oluştur: Ne yiyelim? | Pizza | Makarna','Yardım'])examples.append(tinyButton(example,()=>{if(!s.busy){input.value=example;input.focus()}}));
  form.append(input,submit);
  form.onsubmit=async e=>{
   e.preventDefault();if(!assistantLive(s)||s.busy)return;
   if(s.pending){status.textContent='Önce bekleyen işlemi onayla veya iptal et.';return;}
   const text=input.value.trim();if(!text||text.length>1600){status.textContent='1–1600 karakterlik bir istek yaz.';return;}
+  if(s.engine==='local'){
+   addBubble(text,'user');input.value='';submit.disabled=true;
+   try{
+    const result=localAIAnswer(s.owner,text,s.banter,dateKey());
+    if(result.type==='answer'){addBubble(result.text);status.textContent='Yanıt cihazında hazırlandı.'}
+    else if(ASSISTANT_READS.has(result.plan.action))showList(result.plan);
+    else propose(result.plan);
+   }catch{status.textContent='İstek işlenemedi. Daha açık bir komut yaz.';input.value=text}
+   finally{submit.disabled=false}
+   return
+  }
   const connection=relaySettings();if(!connection){settings.open=true;status.textContent='Önce mevcut Gemini Worker bağlantısını ayarla.';return;}
-  addBubble(text,'user');input.value='';s.busy=true;submit.disabled=test.disabled=true;status.textContent='Gemini düşünüyor…';
+  addBubble(text,'user');input.value='';s.busy=true;submit.disabled=test.disabled=engine.disabled=true;status.textContent='Gemini düşünüyor…';
   const controller=new AbortController();s.controller=controller;const timer=setTimeout(()=>controller.abort(),35000);
   try{
    const prompt=assistantPrompt(text,dateKey());if(prompt.length>6000)throw Error('İstek çok uzun.');
@@ -211,9 +230,20 @@ function assistantPanel(){
    else if(ASSISTANT_READS.has(result.plan.action))showList(result.plan);
    else propose(result.plan);
   }catch(e){if(assistantLive(s)){status.textContent=e.name==='AbortError'?'Gemini yanıtı zaman aşımına uğradı.':String(e.message||'Gemini bağlantısı kurulamadı.').slice(0,260);input.value=text}}
-  finally{clearTimeout(timer);if(assistantLive(s)){s.busy=false;s.controller=null;submit.disabled=test.disabled=false}}
+  finally{clearTimeout(timer);if(assistantLive(s)){s.busy=false;s.controller=null;submit.disabled=test.disabled=engine.disabled=false}}
  };
- panel.append(examples,chatList,form,status,clear);app.append(panel);footer();status.textContent=relaySettings()?'Gemini’ye aile paneli komutu verebilirsin.':'Mevcut Gemini bağlantısını ayarla.';
+ function updateEngine(){
+  const local=s.engine==='local';personaCard.hidden=!local;settings.hidden=local;settings.open=!local&&!relaySettings();
+  modeText.textContent=local?'Ailem AI kendi eğitilmiş Türkçe komut modelimizdir; internet gerekmez. Genel amaçlı bir sohbet modeli değildir. Kayıt işlemleri onayını bekler.':'Yalnızca yazdığın istek Gemini’ye gönderilir. Mevcut aile kayıtları, şifreler ve mesajlar gönderilmez. Kayıt işlemleri onayını bekler.';
+  status.textContent=local?'Cihazında çalışmaya hazır.':relaySettings()?'Gemini’ye bir istek yaz.':'Mevcut Gemini bağlantısını ayarla.';
+ }
+ engine.onchange=()=>{
+  if(!assistantLive(s)||s.busy||s.pending){engine.value=s.engine;status.textContent='Önce devam eden işlemi bitir veya iptal et.';return}
+  if(input.value.trim()&&!confirm('Model değişince gönderilmemiş taslak silinecek. Devam edilsin mi?')){engine.value=s.engine;return}
+  s.engine=engine.value==='gemini'?'gemini':'local';s.banter=false;banter.checked=false;input.value='';chatList.replaceChildren();updateEngine();
+  if(s.engine==='local')addBubble(persona.greeting)
+ };
+ panel.append(examples,chatList,form,status,clear);app.append(panel);footer();updateEngine();addBubble(persona.greeting);
 }
 
 function safeWebsite(value){try{const u=new URL(String(value||'').trim());if(u.protocol!=='https:'||u.username||u.password||!u.hostname||String(value).length>1500)return '';return u.href}catch(e){return ''}}
